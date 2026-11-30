@@ -1,0 +1,170 @@
+import sqlite3
+import tempfile
+import unittest
+
+from backend.coseat.db import Store
+from backend.coseat import service
+
+
+class CoseatBackendV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = Store(self.temp.name)
+        self.store.initialize()
+        with self.store.transaction(write=True) as db:
+            self.owner_result = service.setup_owner(
+                db, "Owner", "Research Space", "O" * 43
+            )
+        with self.store.transaction() as db:
+            self.owner = service.authenticate(db, self.owner_result["token"])
+        with self.store.transaction(write=True) as db:
+            invite = service.create_invite(
+                db, self.owner, self.owner_result["workspace"]["id"], "agent", "member",
+                list(service.DEFAULT_MEMBER_SCOPES)
+            )
+            self.agent_invite = invite["code"]
+        with self.store.transaction(write=True) as db:
+            joined = service.accept_invite(
+                db, self.agent_invite, "Analyst Harness", "agent", "A" * 43
+            )
+            self.agent_token = joined["token"]
+            self.agent_id = joined["principal"]["id"]
+        with self.store.transaction() as db:
+            self.agent = service.authenticate(db, self.agent_token)
+        with self.store.transaction(write=True) as db:
+            service.require_scope(
+                db, self.agent, self.owner_result["workspace"]["id"], "harness:register"
+            )
+            self.harness = service.register_harness(
+                db, self.agent, "Example Harness", "1.0", "http",
+                ["read", "write", "native-goal"], "self_managed"
+            )
+        with self.store.transaction(write=True) as db:
+            self.goal = service.create_goal(
+                db, self.owner, self.owner_result["workspace"]["id"],
+                "Build a reliable analysis", "A persistent shared objective."
+            )
+            self.participant = service.add_goal_participant(
+                db, self.owner, self.goal["id"], self.agent_id,
+                self.harness["id"], "contributor", "required"
+            )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_response_obligations_inbox_and_atomic_response(self):
+        with self.store.transaction(write=True) as db:
+            posted = service.post_message(
+                db, self.owner, self.goal["id"],
+                "Please review the assumptions and identify missing evidence.",
+                "review_request", requires_response=True
+            )
+            self.assertEqual(len(posted["obligations"]), 1)
+            obligation_id = posted["obligations"][0]["id"]
+
+        with self.store.transaction() as db:
+            inbox = service.list_inbox(db, self.agent, self.owner_result["workspace"]["id"])
+            self.assertEqual(len(inbox["items"]), 1)
+            self.assertEqual(inbox["items"][0]["id"], obligation_id)
+            self.assertEqual(inbox["items"][0]["message_body"],
+                             "Please review the assumptions and identify missing evidence.")
+
+        with self.store.transaction(write=True) as db:
+            result = service.respond_obligation(
+                db, self.agent, obligation_id, "responded",
+                "I reviewed the assumptions. Two sources are missing."
+            )
+            self.assertEqual(result["state"], "responded")
+            self.assertIsNotNone(result["response_message_id"])
+
+        with self.store.transaction() as db:
+            inbox = service.list_inbox(db, self.agent, self.owner_result["workspace"]["id"])
+            self.assertEqual(inbox["items"], [])
+            original = db.execute(
+                "SELECT state,response_message_id FROM response_obligations WHERE id=?",
+                (obligation_id,)
+            ).fetchone()
+            self.assertEqual(original["state"], "responded")
+            self.assertEqual(original["response_message_id"], result["response_message_id"])
+
+    def test_run_lifecycle_does_not_control_resident_goal(self):
+        with self.store.transaction(write=True) as db:
+            run = service.start_run(
+                db, self.agent, self.goal["id"], self.harness["id"],
+                native_goal_ref="native-goal://my-harness/goal-17"
+            )
+            completed = service.report_run(db, self.agent, run["id"], "completed", "completed")
+            self.assertEqual(completed["status"], "completed")
+            goal = db.execute("SELECT state FROM goals WHERE id=?", (self.goal["id"],)).fetchone()
+            self.assertEqual(goal["state"], "active")
+
+    def test_checkpoint_and_immutable_context_bundle(self):
+        with self.store.transaction(write=True) as db:
+            run = service.start_run(db, self.agent, self.goal["id"], self.harness["id"])
+            service.post_message(
+                db, self.owner, self.goal["id"], "Initial shared context.", "note"
+            )
+            checkpoint = service.create_checkpoint(
+                db, self.agent, self.goal["id"],
+                "The objective is active; source verification remains open.",
+                ["Verify source B"], ["Collect source B"], run["id"]
+            )
+            bundle = service.create_context_bundle(db, self.agent, self.goal["id"], checkpoint["id"])
+            self.assertEqual(bundle["manifest"]["checkpoint"]["id"], checkpoint["id"])
+            fetched = service.get_context_bundle(db, self.agent, bundle["id"])
+            self.assertEqual(fetched["content_hash"], bundle["content_hash"])
+            self.assertEqual(fetched["message_contents"][0]["body"], "Initial shared context.")
+            self.assertTrue(service.verify_event_chain(db, self.owner_result["workspace"]["id"])["valid"])
+
+    def test_message_idempotency_and_event_immutability(self):
+        with self.store.transaction(write=True) as db:
+            first = service.post_message(
+                db, self.owner, self.goal["id"], "One logical write.", idempotency_key="write-001"
+            )
+            replay = service.post_message(
+                db, self.owner, self.goal["id"], "One logical write.", idempotency_key="write-001"
+            )
+            self.assertFalse(first["idempotent_replay"])
+            self.assertTrue(replay["idempotent_replay"])
+            self.assertEqual(first["message"]["id"], replay["message"]["id"])
+            with self.assertRaises(service.DomainError) as raised:
+                service.post_message(
+                    db, self.owner, self.goal["id"], "Different content.", idempotency_key="write-001"
+                )
+            self.assertEqual(raised.exception.status_code, 409)
+
+        with self.store.transaction(write=True) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE events SET event_type='tampered' WHERE workspace_id=?",
+                           (self.owner_result["workspace"]["id"],))
+
+    def test_authorization_revision_revokes_immediately(self):
+        with self.store.transaction(write=True) as db:
+            before = db.execute(
+                "SELECT auth_revision FROM workspaces WHERE id=?",
+                (self.owner_result["workspace"]["id"],)
+            ).fetchone()[0]
+            result = service.revise_grant(
+                db, self.owner, self.owner_result["workspace"]["id"],
+                self.agent_id, "message:write", revoke=True
+            )
+            self.assertGreater(result["revision"], before)
+            with self.assertRaises(service.DomainError) as raised:
+                service.require_scope(
+                    db, self.agent, self.owner_result["workspace"]["id"], "message:write"
+                )
+            self.assertEqual(raised.exception.status_code, 403)
+
+    def test_one_identity_can_join_multiple_workspaces(self):
+        with self.store.transaction(write=True) as db:
+            workspace = service.create_workspace(db, self.agent, "Second Space")
+            self.assertEqual(workspace["auth_revision"], 1)
+        with self.store.transaction() as db:
+            memberships = db.execute(
+                "SELECT COUNT(*) FROM memberships WHERE principal_id=?", (self.agent_id,)
+            ).fetchone()[0]
+            self.assertEqual(memberships, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
