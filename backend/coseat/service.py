@@ -269,6 +269,9 @@ def create_invite(db, actor, workspace_id, kind, role, scopes, expires_hours=24)
     ensure(bool(clean_scopes), 422, "至少需要一个权限范围")
     ensure(all(scope in ALLOWED_SCOPES for scope in clean_scopes), 422, "邀请包含未知权限范围")
     ensure("*" not in clean_scopes and "authorization:grant" not in clean_scopes, 403, "不能通过邀请授予最高授权")
+    # An invite must never grant authority the inviter does not possess.
+    for scope in clean_scopes:
+        require_scope(db, actor, workspace_id, scope)
     code = issue_token()
     created_at = now()
     expires_at = (datetime.now(timezone.utc) + timedelta(hours=expires_hours)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -289,6 +292,17 @@ def accept_invite(db, code, display_name=None, kind=None, client_token=None, exi
     ensure(row is not None and row["used_at"] is None and row["expires_at"] > now(), 403, "邀请无效、过期或已使用")
     workspace_id = row["workspace_id"]
     workspace_row(db, workspace_id)
+    inviter = db.execute(
+        "SELECT id,kind,disabled_at FROM principals WHERE id=?", (row["created_by"],)
+    ).fetchone()
+    ensure(inviter is not None and inviter["disabled_at"] is None, 403, "邀请发起人已停用")
+    # A pending invite must not preserve authority after it has been revoked.
+    require_scope(db, inviter, workspace_id, "workspace:invite")
+    scopes = json.loads(row["scopes_json"])
+    ensure(all(scope in ALLOWED_SCOPES and scope != "authorization:grant" for scope in scopes),
+           403, "邀请权限已失效")
+    for scope in scopes:
+        require_scope(db, inviter, workspace_id, scope)
     new_token = None
     if existing_token:
         actor = authenticate(db, existing_token)
@@ -318,7 +332,6 @@ def accept_invite(db, code, display_name=None, kind=None, client_token=None, exi
         "INSERT INTO memberships(id,workspace_id,principal_id,role,status,joined_at) VALUES(?,?,?,?, 'active',?)",
         (uid(), workspace_id, principal_id, row["role"], joined_at),
     )
-    scopes = json.loads(row["scopes_json"])
     revision = _new_auth_revision(
         db, workspace_id, row["created_by"],
         {"type": "membership_created", "principal_id": principal_id, "scopes": scopes},
@@ -961,7 +974,18 @@ def list_events(db, actor, workspace_id, after=0, limit=100):
 
 def revise_grant(db, actor, workspace_id, principal_id, scope, revoke=False, goal_id=None):
     require_scope(db, actor, workspace_id, "authorization:grant")
+    ensure(actor["kind"] == "human", 403, "只有获授权的人类可以变更权限")
     ensure(scope in ALLOWED_SCOPES and scope != "*", 422, "权限范围无效")
+    if goal_id is not None:
+        goal_row = db.execute("SELECT workspace_id FROM goals WHERE id=?", (goal_id,)).fetchone()
+        ensure(goal_row is not None and goal_row["workspace_id"] == workspace_id,
+               404, "目标不属于当前工作区")
+    if scope == "authorization:grant" and not revoke:
+        target = db.execute("SELECT kind FROM principals WHERE id=?", (principal_id,)).fetchone()
+        ensure(target is not None and target["kind"] == "human" and goal_id is None,
+               403, "授权管理权限只能授予工作区内的人类身份")
+    if not revoke:
+        require_scope(db, actor, workspace_id, scope, goal_id)
     membership = db.execute(
         "SELECT status FROM memberships WHERE workspace_id=? AND principal_id=?",
         (workspace_id, principal_id),

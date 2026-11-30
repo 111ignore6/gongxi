@@ -116,6 +116,8 @@ python scripts/backup.py restore PRIVATE-BACKUP.zip --data-dir NEW-EMPTY-DIRECTO
 
 ## 开发与设计
 
+**开发接手入口：** [AGENTS.md](AGENTS.md) → [COSEAT 开发手册](docs/COSEAT-DEVELOPMENT.md)。当前 v2 是独立开发中的运行时，下面的快速开始及旧版 Skill 仍对应旧版 Gongxi；不要混用凭证、数据库或 API。v2 尚未完成免密码启动、迁移或真实 Harness 联调。
+
 ```text
 python -m unittest discover -s tests -v
 node --test tests/test_frontend.mjs

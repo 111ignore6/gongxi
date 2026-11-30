@@ -1,6 +1,6 @@
 # COSEAT Backend v2 — Domain and Runtime Contract
 
-Status: first backend vertical slice, under development. This document describes the new runtime in \`backend/coseat/\`; it does not claim the old Gongxi API or existing local database has been migrated.
+Status: backend vertical slice, under development. For current priorities, security gaps and acceptance gates, see [COSEAT-DEVELOPMENT.md](COSEAT-DEVELOPMENT.md). The development handbook supersedes aspirational statements in this document; verify actual route and behavior in code. This document describes the new runtime in \`backend/coseat/\`; it does not claim the old Gongxi API or existing local database has been migrated.
 
 ## Product boundary
 

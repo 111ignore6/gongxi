@@ -322,6 +322,7 @@ def decide_authorization_proposal(db, actor, proposal_id, approve, note=""):
     ).fetchone()
     service.ensure(proposal is not None, 404, "授权申请不存在")
     service.require_scope(db, actor, proposal["workspace_id"], "authorization:grant")
+    service.ensure(actor["kind"] == "human", 403, "授权申请必须由获授权的人类处理")
     service.ensure(proposal["status"] == "pending", 409, "授权申请已经处理")
     timestamp = service.now()
     revision = None

@@ -165,6 +165,39 @@ class CoseatBackendV2Tests(unittest.TestCase):
             ).fetchone()[0]
             self.assertEqual(memberships, 2)
 
+    def test_inviter_cannot_delegate_scope_it_does_not_hold(self):
+        ws = self.owner_result["workspace"]["id"]
+        with self.store.transaction(write=True) as db:
+            service.revise_grant(db, self.owner, ws, self.agent_id, "workspace:invite")
+            with self.assertRaises(service.DomainError) as raised:
+                service.create_invite(db, self.agent, ws, "agent", "member", ["goal:manage"])
+            self.assertEqual(raised.exception.status_code, 403)
+            invite = service.create_invite(db, self.agent, ws, "agent", "member", ["message:read"])
+        with self.store.transaction(write=True) as db:
+            service.revise_grant(db, self.owner, ws, self.agent_id, "message:read", revoke=True)
+        with self.assertRaises(service.DomainError) as raised:
+            with self.store.transaction(write=True) as db:
+                service.accept_invite(db, invite["code"], "New", "agent")
+        self.assertEqual(raised.exception.status_code, 403)
+        with self.store.transaction() as db:
+            row = db.execute("SELECT used_at FROM invites WHERE id=?", (invite["id"],)).fetchone()
+            self.assertIsNone(row["used_at"])
+
+    def test_grant_requires_human_and_matching_goal_workspace(self):
+        ws = self.owner_result["workspace"]["id"]
+        with self.store.transaction(write=True) as db:
+            with self.assertRaises(service.DomainError) as raised:
+                service.revise_grant(db, self.owner, ws, self.agent_id, "authorization:grant")
+            self.assertEqual(raised.exception.status_code, 403)
+            other = service.create_workspace(db, self.agent, "Agent Space")
+            with self.assertRaises(service.DomainError) as raised:
+                service.revise_grant(db, self.agent, other["id"], self.agent_id, "message:read")
+            self.assertEqual(raised.exception.status_code, 403)
+            with self.assertRaises(service.DomainError) as raised:
+                service.revise_grant(db, self.owner, ws, self.agent_id, "goal:manage",
+                                     goal_id="not-in-workspace")
+            self.assertEqual(raised.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
