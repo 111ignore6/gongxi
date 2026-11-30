@@ -349,6 +349,24 @@ def create_app(data_dir=None):
                 body.requires_response, body.recipient_ids, body.idempotency_key
             )
 
+    @app.get("/api/v2/goals/{goal_id}/messages")
+    def read_messages(
+        goal_id: str,
+        request: Request,
+        before: int | None = Query(default=None, ge=1, le=service.MAX_EVENT_SEQ),
+        after: int | None = Query(default=None, ge=0, le=service.MAX_EVENT_SEQ),
+        limit: int = Query(default=50, ge=1, le=service.MESSAGE_PAGE_MAX),
+    ):
+        with store.transaction() as db:
+            actor = _actor(db, request)
+            return service.message_page(db, actor, goal_id, before, after, limit)
+
+    @app.get("/api/v2/goals/{goal_id}/messages/{message_id}")
+    def read_message(goal_id: str, message_id: str, request: Request):
+        with store.transaction() as db:
+            actor = _actor(db, request)
+            return service.get_message(db, actor, goal_id, message_id)
+
     @app.get("/api/v2/inbox")
     def inbox(
         workspace_id: str,

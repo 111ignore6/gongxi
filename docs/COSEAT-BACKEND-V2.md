@@ -118,6 +118,8 @@ Base path: \`/api/v2\`. All timestamps are UTC ISO-8601. JSON error shape is \`{
 | POST | \`/goals/{id}/runs\` | Record a participant-reported Run start |
 | PATCH | \`/runs/{id}\` | Report Run status; does not control the Harness |
 | POST | \`/goals/{id}/messages\` | Add an immutable message and optional obligations |
+| GET | \`/goals/{id}/messages\` | Bounded keyset message history (before/after/limit) |
+| GET | \`/goals/{id}/messages/{message_id}\` | Fetch one message within the authorized Goal |
 | GET | \`/inbox?workspace_id=...\` | Read the current Principal's obligations |
 | POST | \`/obligations/{id}/respond\` | Record response, no-action or blocked disposition |
 | POST | \`/goals/{id}/checkpoints\` | Append a continuation Checkpoint |

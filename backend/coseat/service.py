@@ -604,8 +604,9 @@ def post_message(db, actor, goal_id, body, kind="note", reply_to_id=None,
     request_hash = sha256(canonical_json(request_value))
     if idempotency_key:
         existing = db.execute(
-            "SELECT id,request_hash FROM messages WHERE workspace_id=? AND author_id=? AND idempotency_key=?",
-            (goal_row["workspace_id"], actor["id"], idempotency_key),
+            # The database uniqueness constraint is per principal, not per workspace.
+            "SELECT id,request_hash FROM messages WHERE author_id=? AND idempotency_key=?",
+            (actor["id"], idempotency_key),
         ).fetchone()
         if existing:
             ensure(existing["request_hash"] == request_hash, 409, "相同幂等键对应不同请求内容")
@@ -671,6 +672,82 @@ def post_message(db, actor, goal_id, body, kind="note", reply_to_id=None,
         db.execute("UPDATE response_obligations SET created_seq=? WHERE id=?", (seq, obligation_id))
         obligations.append({"id": obligation_id, "assignee_id": target, "state": "pending", "created_at": created_at})
     return {"message": message, "obligations": obligations, "idempotent_replay": False}
+
+
+# Keep both response count and body bytes bounded, independent of total history.
+MESSAGE_PAGE_BODY_BYTES = 256 * 1024
+MESSAGE_PAGE_MAX = 100
+MAX_EVENT_SEQ = (1 << 63) - 1
+MESSAGE_COLUMNS = (
+    "id,workspace_id,goal_id,author_id,reply_to_id,body,body_hash,"
+    "kind,requires_response,created_at,event_seq"
+)
+
+
+def _require_message_read(db, actor, goal_id):
+    row = db.execute("SELECT workspace_id FROM goals WHERE id=?", (goal_id,)).fetchone()
+    ensure(row is not None, 404, "持久目标不存在")
+    require_scope(db, actor, row["workspace_id"], "message:read", goal_id)
+
+
+def _public_message(row):
+    value = row_dict(row)
+    value["requires_response"] = bool(value["requires_response"])
+    return value
+
+
+def message_page(db, actor, goal_id, before=None, after=None, limit=50):
+    """Keyset page over immutable message event sequences.
+
+    Latest and before walk backward; after walks forward. All responses are
+    chronological. Cursors are exclusive, and no offset/count query is needed.
+    """
+    _require_message_read(db, actor, goal_id)
+    ensure(before is None or after is None, 422, "before 和 after 不能同时使用")
+    ensure(1 <= limit <= MESSAGE_PAGE_MAX, 422, "消息分页数量无效")
+    ensure(before is None or 1 <= before <= MAX_EVENT_SEQ, 422, "before 游标无效")
+    ensure(after is None or 0 <= after <= MAX_EVENT_SEQ, 422, "after 游标无效")
+    if after is not None:
+        condition, boundary, direction = "event_seq>?", after, "ASC"
+    elif before is not None:
+        condition, boundary, direction = "event_seq<? AND event_seq>0", before, "DESC"
+    else:
+        condition, boundary, direction = "event_seq>?", 0, "DESC"
+    # All interpolated SQL fragments are fixed constants, not request data.
+    rows = db.execute(
+        f"SELECT {MESSAGE_COLUMNS} FROM messages "
+        f"WHERE goal_id=? AND {condition} ORDER BY event_seq {direction} LIMIT ?",
+        (goal_id, boundary, limit + 1),
+    )
+    items = []
+    body_bytes = 0
+    has_more = False
+    for row in rows:
+        size = len(row["body"].encode("utf-8"))
+        if len(items) >= limit or (items and body_bytes + size > MESSAGE_PAGE_BODY_BYTES):
+            has_more = True
+            break
+        body_bytes += size
+        items.append(_public_message(row))
+    if direction == "DESC":
+        items.reverse()
+    oldest = items[0]["event_seq"] if items else None
+    newest = items[-1]["event_seq"] if items else None
+    cursor = (newest if direction == "ASC" else oldest) if items else (
+        after if direction == "ASC" else before
+    )
+    return {"items": items, "oldest_seq": oldest, "newest_seq": newest,
+            "next_cursor": cursor, "has_more": has_more, "body_bytes": body_bytes}
+
+
+def get_message(db, actor, goal_id, message_id):
+    _require_message_read(db, actor, goal_id)
+    row = db.execute(
+        f"SELECT {MESSAGE_COLUMNS} FROM messages WHERE id=? AND goal_id=? AND event_seq>0",
+        (message_id, goal_id),
+    ).fetchone()
+    ensure(row is not None, 404, "消息不存在")
+    return _public_message(row)
 
 
 def list_inbox(db, actor, workspace_id, after=0, limit=50, states=None):

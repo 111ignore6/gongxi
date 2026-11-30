@@ -16,6 +16,8 @@ class CoseatApiV2ContractTests(unittest.TestCase):
             "/api/v2/setup",
             "/api/v2/workspaces/{workspace_id}/goals",
             "/api/v2/goals/{goal_id}",
+            "/api/v2/goals/{goal_id}/messages",
+            "/api/v2/goals/{goal_id}/messages/{message_id}",
             "/api/v2/goals/{goal_id}/tasks",
             "/api/v2/tasks/{task_id}",
             "/api/v2/goals/{goal_id}/decisions",
@@ -30,6 +32,8 @@ class CoseatApiV2ContractTests(unittest.TestCase):
         )
         for path in expected:
             self.assertIn(path, paths, path)
+        self.assertIn('get', paths['/api/v2/goals/{goal_id}/messages'])
+        self.assertIn('post', paths['/api/v2/goals/{goal_id}/messages'])
 
 
 if __name__ == "__main__":

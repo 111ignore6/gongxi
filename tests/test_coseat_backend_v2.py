@@ -198,6 +198,85 @@ class CoseatBackendV2Tests(unittest.TestCase):
                                      goal_id="not-in-workspace")
             self.assertEqual(raised.exception.status_code, 404)
 
+    def test_message_cursor_pages_and_concurrent_append(self):
+        goal_id = self.goal["id"]
+        with self.store.transaction(write=True) as db:
+            messages = [service.post_message(db, self.owner, goal_id, f"Message {i}")["message"]
+                        for i in range(12)]
+        with self.store.transaction() as db:
+            latest = service.message_page(db, self.agent, goal_id, limit=5)
+            self.assertEqual([m["id"] for m in latest["items"]], [m["id"] for m in messages[7:]])
+            self.assertTrue(latest["has_more"])
+            self.assertEqual(latest["next_cursor"], latest["oldest_seq"])
+            self.assertNotIn("idempotency_key", latest["items"][0])
+        with self.store.transaction(write=True) as db:
+            appended = service.post_message(db, self.owner, goal_id, "New arrival")["message"]
+        with self.store.transaction() as db:
+            older = service.message_page(db, self.agent, goal_id, before=latest["next_cursor"], limit=5)
+            self.assertEqual([m["id"] for m in older["items"]], [m["id"] for m in messages[2:7]])
+            oldest = service.message_page(db, self.agent, goal_id, before=older["next_cursor"], limit=5)
+            self.assertEqual([m["id"] for m in oldest["items"]], [m["id"] for m in messages[:2]])
+            self.assertFalse(oldest["has_more"])
+            new = service.message_page(db, self.agent, goal_id, after=latest["newest_seq"])
+            self.assertEqual([m["id"] for m in new["items"]], [appended["id"]])
+            self.assertEqual(new["next_cursor"], appended["event_seq"])
+            empty = service.message_page(db, self.agent, goal_id, after=new["next_cursor"])
+            self.assertFalse(empty["has_more"])
+            self.assertEqual(empty["next_cursor"], appended["event_seq"])
+            self.assertEqual(service.get_message(db, self.agent, goal_id, messages[0]["id"])["body"],
+                             "Message 0")
+            with self.assertRaises(service.DomainError) as raised:
+                service.message_page(db, self.agent, goal_id, before=10, after=0)
+            self.assertEqual(raised.exception.status_code, 422)
+
+    def test_message_page_byte_budget_and_permission(self):
+        goal_id = self.goal["id"]
+        body = "界" * 20000
+        with self.store.transaction(write=True) as db:
+            ids = [service.post_message(db, self.owner, goal_id, body)["message"]["id"] for _ in range(9)]
+        with self.store.transaction() as db:
+            latest = service.message_page(db, self.agent, goal_id, limit=100)
+            self.assertEqual(len(latest["items"]), 4)
+            self.assertLessEqual(latest["body_bytes"], service.MESSAGE_PAGE_BODY_BYTES)
+            self.assertTrue(latest["has_more"])
+            first = service.message_page(db, self.agent, goal_id, after=0, limit=100)
+            self.assertEqual([m["id"] for m in first["items"]], ids[:4])
+            second = service.message_page(db, self.agent, goal_id, after=first["next_cursor"], limit=100)
+            self.assertEqual([m["id"] for m in second["items"]], ids[4:8])
+        with self.store.transaction(write=True) as db:
+            service.revise_grant(db, self.owner, self.goal["workspace_id"], self.agent_id,
+                                 "message:read", revoke=True)
+        with self.store.transaction() as db:
+            for action in (lambda: service.message_page(db, self.agent, goal_id),
+                           lambda: service.get_message(db, self.agent, goal_id, ids[0])):
+                with self.assertRaises(service.DomainError) as raised:
+                    action()
+                self.assertEqual(raised.exception.status_code, 403)
+
+    def test_cross_workspace_message_idempotency_conflict_and_isolation(self):
+        with self.store.transaction(write=True) as db:
+            first = service.post_message(db, self.owner, self.goal["id"], "First", idempotency_key="same")
+            second_ws = service.create_workspace(db, self.owner, "Second")
+            second_goal = service.create_goal(db, self.owner, second_ws["id"], "Second Goal")
+            with self.assertRaises(service.DomainError) as raised:
+                service.post_message(db, self.owner, second_goal["id"], "Second", idempotency_key="same")
+            self.assertEqual(raised.exception.status_code, 409)
+            second = service.post_message(db, self.owner, second_goal["id"], "Second")
+        with self.store.transaction() as db:
+            with self.assertRaises(service.DomainError) as raised:
+                service.get_message(db, self.owner, self.goal["id"], second["message"]["id"])
+            self.assertEqual(raised.exception.status_code, 404)
+            with self.assertRaises(service.DomainError) as raised:
+                service.message_page(db, self.agent, second_goal["id"])
+            self.assertEqual(raised.exception.status_code, 403)
+            plan = db.execute(
+                "EXPLAIN QUERY PLAN SELECT body FROM messages WHERE goal_id=? AND event_seq<? "
+                "AND event_seq>0 ORDER BY event_seq DESC LIMIT ?", (self.goal["id"], 100, 51)
+            ).fetchall()
+            description = " ".join(row[3] for row in plan)
+            self.assertIn("messages_goal_seq", description)
+            self.assertNotIn("TEMP B-TREE", description.upper())
+
 
 if __name__ == "__main__":
     unittest.main()
