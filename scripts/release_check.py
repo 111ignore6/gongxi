@@ -12,7 +12,7 @@ PRIVATE_PATHS = (
     'design/screenshots/*', 'prototype/*', 'preview.cmd', 'docs/VALIDATION.md',
     'docs/OPTIMIZATION-VALIDATION.md', 'tests/last-run.txt',
     '*/references/local.json', '*.credentials.json', '*.sqlite*', '*.db',
-    '*.db-wal', '*.db-shm', '*.log', '*.zip', '*.pem', '*.key', '*.pfx', '*.p12',
+    '*.db-wal', '*.db-shm', '*.log', '*.zip', '*.pem', '*.key', '*.pfx', '*.p12', '*.dpapi',
 )
 SECRET_PATTERNS = (
     ('private-key', re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----')),

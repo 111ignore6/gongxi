@@ -6,8 +6,9 @@
 
 在现有仓库根目录、安装好依赖的 Python 环境下：
 
-    python scripts/coseat_local.py init
-    python -m uvicorn backend.coseat:app --host 127.0.0.1 --port 4285 --no-access-log
+    python scripts/coseat_local.py launch
+
+也可以双击开发预览入口 start-v2-preview.cmd（需要先安装项目 .venv 依赖）。启动器先独占绑定 127.0.0.1:4285，再恢复或创建本机身份、启动服务并打开浏览器；端口冲突时拒绝，不会联系、杀死或覆盖陌生服务。已有身份不再询问名称。Ctrl+C 优雅停止本实例。需要手动运行服务时，可先执行 init，再启动 uvicorn（--host 127.0.0.1 --port 4285 --no-proxy-headers --no-access-log）。
 
 访问 http://127.0.0.1:4285/local-access 。第一次点绑定，页面展示 8 位配对标识。在本机终端执行页面提示的命令，例如：
 
@@ -15,7 +16,7 @@
 
 回到原页面点击继续。之后同一浏览器在会话有效期内直接恢复身份，服务重启不改变 principal。当前会话固定 7 天到期，过期后重新绑定，不需要记密码。示例配对码是虚构的，不能直接使用。若使用 COSEAT_DATA_DIR 或 --data-dir，CLI 与服务必须指向同一目录。
 
-当前仅为身份开发页，不是正式讨论 UI；终端初始化及首次批准仍有人工操作。下一步统一启动器、恢复流程和真正讨论首页。不得将此阶段称为最终的一键免密码体验。
+当前仅为身份开发页，不是正式讨论 UI；首次初始化及首次批准仍有人工操作（批准需另一终端），旧入口尚未统一。下一步统一启动器、恢复流程和真正讨论首页。不得将此阶段称为最终的一键免密码体验。
 
 ## 安全设计和边界
 
@@ -28,4 +29,4 @@
 
 ## 验证与未完事项
 
-域测试 tests/test_coseat_local_access.py 检查配对、重放、过期、替换、agent 拒绝、重启接续、退出及源凭证吊销。HTTP/Windows 实机证据仍须补齐；尤其验证 Origin、Host、Cookie、DPAPI 跨重启及失效路径、端口冲突、最终统一 launcher。恢复/轮换 UI、浏览器自动交接、cookie 隔离策略和完整 HTTP 黑盒套件仍待实现。无测试结果不得宣布通过 A01–A06。
+域测试 tests/test_coseat_local_access.py 检查配对、重放、过期、替换、agent 拒绝、重启接续、退出及源凭证吊销。tests/test_coseat_local_http.py 增加真实 loopback HTTP 测试，tests/test_coseat_windows_credentials.py 增加 Windows DPAPI 与启动器端口测试；实际运行结果尚待确认。Windows 浏览器与启动器实机证据仍须补齐；尤其验证 Origin、Host、Cookie、DPAPI 跨重启及失效路径、端口冲突、最终统一 launcher。恢复/轮换 UI、浏览器自动交接、cookie 隔离策略和完整 HTTP 黑盒套件仍待实现。无测试结果不得宣布通过 A01–A06。
