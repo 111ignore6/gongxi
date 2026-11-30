@@ -225,7 +225,7 @@ def run_start(args):
     python = selected_python()
     if not verify_runtime_python(python):
         requirements = requirements_file().name
-        return start_fail(f"{python} 缺少运行依赖。执行 setup.cmd，或运行：\n  \"{python}\" -m pip install -r {requirements}", args)
+        return start_fail(f"{python} 缺少运行依赖。执行 scripts/setup.cmd，或运行：\n  \"{python}\" -m pip install -r {requirements}", args)
     try:
         with start_lock(private):
             existing = request_health(args.port)
@@ -237,7 +237,7 @@ def run_start(args):
                         result["managed"] = True
                     if not args.no_browser:
                         webbrowser.open(runtime_url(args.port))
-                    return output(result, args.json)
+                    return start_result(result, args)
                 return start_fail(f"端口 {args.port} 已有服务，但不是当前项目和数据目录的共席实例；未触碰该服务。", args, 2)
             if not port_is_available(args.port):
                 return start_fail(f"端口 {args.port} 已被其他服务占用；未触碰该服务。", args, 2)
@@ -305,7 +305,7 @@ def run_start(args):
                 time.sleep(0.2)
             if not health or not health_matches(health, project_id, data_id) or health.get("instance_id") != instance_id:
                 if not health:
-                    error = f"服务未在 20 秒内就绪；日志：{log_file}"
+                    error = "服务未能及时启动，请检查 data/logs/gongxi.log。"
                 else:
                     error = f"端口 {args.port} 返回了其他实例的健康信息；未停止或覆盖该服务。"
                 current = read_control(control_file)
@@ -351,7 +351,7 @@ def run_status(args):
     }
     if same:
         result.update({"instance_id": health.get("instance_id"), "pid": health.get("pid"), "version": health.get("version")})
-    return output(result, args.json)
+    return status_result(result, args)
 
 
 def run_stop(args):
@@ -366,8 +366,8 @@ def run_stop(args):
                     return fail("端口仍被占用，但没有可验证的共席健康信息；未触碰该服务。", args.json, 2)
                 control = read_control(control_file)
                 if control:
-                    return output({"ok": True, "running": False, "stopped": False, "control_retained": True, "port": args.port, "url": runtime_url(args.port)}, args.json)
-                return output({"ok": True, "running": False, "stopped": False, "port": args.port, "url": runtime_url(args.port)}, args.json)
+                    return stop_result({"ok": True, "running": False, "stopped": False}, args)
+                return stop_result({"ok": True, "running": False, "stopped": False}, args)
             if not health_matches(health, project_id, data_id):
                 return fail("该端口服务身份不匹配；未触碰该服务。", args.json, 2)
             control = read_control(control_file)
@@ -394,7 +394,7 @@ def run_stop(args):
                 control_file.unlink()
             except OSError:
                 pass
-            return output({"ok": True, "running": False, "stopped": True, "port": args.port, "instance_id": health["instance_id"]}, args.json)
+            return stop_result({"ok": True, "running": False, "stopped": True}, args)
     except RuntimeError as exc:
         return fail(str(exc), args.json, 4)
 
@@ -434,7 +434,7 @@ def run_doctor(args):
     }
     if not dependencies:
         requirements = requirements_file().name
-        result["suggestions"].append(f"需要 Python 3.11+ 和项目依赖。运行 setup.cmd 创建 .venv 并安装 {requirements}；或执行 \"{python}\" -m pip install -r {requirements}")
+        result["suggestions"].append(f"需要 Python 3.11+ 和项目依赖。运行 scripts/setup.cmd 创建 .venv 并安装 {requirements}；或执行 \"{python}\" -m pip install -r {requirements}")
     if not available:
         if same_instance:
             result["instance_id"] = health.get("instance_id")
@@ -462,11 +462,48 @@ def output(value, as_json=False, code=0):
 
 
 def fail(message, as_json=False, code=1):
-    return output({"ok": False, "error": message}, as_json, code)
+    if as_json:
+        return output({"ok": False, "error": message}, True, code)
+    print("操作失败：" + message)
+    return code
+
+
+def start_result(value, args):
+    if args.json:
+        return output(value, True)
+    print("共席已在运行。" if value.get("reused") else "共席已启动。")
+    print("访问地址：" + value["url"])
+    return 0
 
 
 def start_fail(message, args, code=1):
-    return output({"ok": False, "error": message, "url": runtime_url(args.port)}, args.json, code)
+    if args.json:
+        return output({"ok": False, "error": message, "url": runtime_url(args.port)}, True, code)
+    print("启动失败：" + message)
+    return code
+
+
+def stop_result(value, args):
+    if args.json:
+        return output(value, True)
+    if value.get("stopped"):
+        print("共席已停止，讨论数据已保留。")
+    else:
+        print("共席当前没有运行中的实例。")
+    return 0
+
+
+def status_result(value, args):
+    if args.json:
+        return output(value, True)
+    if value.get("running"):
+        print("共席正在运行。")
+        print("访问地址：" + value["url"])
+    elif value.get("foreign"):
+        print("指定端口被其他服务占用；共席未作任何修改。")
+    else:
+        print("共席当前未运行。")
+    return 0
 
 
 def main(argv=None):

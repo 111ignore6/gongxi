@@ -27,6 +27,7 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-lock.txt
       - run: python -m unittest discover -s tests -v
+      - run: python scripts/benchmark_coseat_history.py --sizes 1000 10000 --samples 30
       - run: node --test tests/test_frontend.mjs
       - run: node --test tests/test_scroll.mjs
       - run: node --test tests/test_read_state.mjs

@@ -1,4 +1,5 @@
 import json
+import io
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
@@ -59,6 +60,38 @@ class RuntimeAcceptanceTests(unittest.TestCase):
     def test_runtime_prefers_exact_lockfile_when_available(self):
         expected = "requirements-lock.txt" if (ROOT / "requirements-lock.txt").is_file() else "requirements.txt"
         self.assertEqual(runtime_manager.requirements_file().name, expected)
+
+    def test_user_facing_start_output_is_minimal(self):
+        from types import SimpleNamespace
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            runtime_manager.start_result({"ok": True, "reused": False,
+                                          "url": "http://127.0.0.1:4284",
+                                          "instance_id": "internal"}, SimpleNamespace(json=False))
+        self.assertEqual(output.getvalue().splitlines(),
+                         ["共席已启动。", "访问地址：http://127.0.0.1:4284"])
+        self.assertNotIn("instance_id", output.getvalue())
+
+    def test_user_facing_status_output_is_minimal(self):
+        from types import SimpleNamespace
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            runtime_manager.status_result({"ok": True, "running": True,
+                                           "url": "http://127.0.0.1:4284",
+                                           "instance_id": "internal"}, SimpleNamespace(json=False))
+        self.assertEqual(output.getvalue().splitlines(),
+                         ["共席正在运行。", "访问地址：http://127.0.0.1:4284"])
+        self.assertNotIn("instance_id", output.getvalue())
+
+    def test_only_one_root_start_entry_remains(self):
+        script = (ROOT / "start.cmd").read_text(encoding="utf-8")
+        self.assertIn('call "scripts\\setup.cmd" --no-pause', script)
+        self.assertIn('scripts\\runtime.py start', script)
+        self.assertIn('scripts\\runtime.py stop', script)
+        self.assertFalse((ROOT / "setup.cmd").exists())
+        self.assertFalse((ROOT / "status.cmd").exists())
+        self.assertFalse((ROOT / "stop.cmd").exists())
+        self.assertFalse((ROOT / "start-v2-preview.cmd").exists())
 
     def test_start_reuses_stops_and_restores_persistent_data(self):
         port = free_port()

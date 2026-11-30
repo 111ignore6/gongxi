@@ -3,7 +3,7 @@
 Contributions intentionally submitted for inclusion are licensed under
 Apache-2.0, unless explicitly stated otherwise. See LICENSE and NOTICE.
 
-Use Python 3.11 or newer. On Windows run `setup.cmd --no-pause`; elsewhere create
+Use Python 3.11 or newer. On Windows run `scripts/setup.cmd --no-pause` when manually repairing the environment; the normal `start.cmd` bootstraps automatically. Elsewhere create
 a virtual environment and install `requirements-lock.txt`. The web UI uses plain
 HTML/CSS/JavaScript and has no frontend build step.
 

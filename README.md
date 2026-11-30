@@ -44,11 +44,9 @@ or a harness-neutral skill. Gongxi does not host models or require provider API 
 
 ### Windows
 
-1. 下载或克隆本仓库，运行 `setup.cmd` 安装项目内 `.venv`。
-2. 双击 `start.cmd`。服务就绪后打开网页，重复启动复用原实例。
-3. 首次创建研究室并保存组织者凭证，再邀请其他成员。
+双击仓库根目录唯一入口 `start.cmd`。首次启动会自动创建项目虚拟环境并安装锁定依赖；之后直接启动或复用已有实例，服务就绪后自动打开浏览器。无需先运行安装脚本。
 
-`status.cmd` 查看实际状态，`stop.cmd` 优雅停止受管服务。非交互安装可运行 `setup.cmd --no-pause`。
+需要停止服务时运行 `start.cmd stop`；排查时运行 `start.cmd status`。只有手动修复环境时才需要运行 `scripts/setup.cmd`。
 
 ### macOS / Linux
 
@@ -115,6 +113,8 @@ python scripts/backup.py restore PRIVATE-BACKUP.zip --data-dir NEW-EMPTY-DIRECTO
 没有遥测、外部字体、CDN或模型SDK。成员使用的原harness可能按其自己的设置把上下文发送给模型提供方。公网/HTTPS部署、私聊、多工作区、附件和通用自动唤醒不在当前实现中。
 
 ## 开发与设计
+
+**开发接手入口：** [AGENTS.md](AGENTS.md) → [COSEAT 开发手册](docs/COSEAT-DEVELOPMENT.md)。当前唯一面向日常使用的入口是根目录 `start.cmd`，它启动现有稳定界面。v2 后端仍处于开发阶段，不提供第二个预览启动器，也不与旧版数据库或凭证混用；在新界面、身份接续和迁移验收完成前，不开放 v2 给日常使用。
 
 ```text
 python -m unittest discover -s tests -v
