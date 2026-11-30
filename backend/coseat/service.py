@@ -790,13 +790,17 @@ def create_context_bundle(db, actor, goal_id, checkpoint_id=None, message_limit=
             "SELECT * FROM checkpoints WHERE goal_id=? ORDER BY sequence DESC LIMIT 1", (goal_id,)
         ).fetchone()
     ensure(checkpoint_row is not None, 409, "生成上下文包前必须先创建检查点")
+    bundle_cursor = db.execute(
+        "SELECT COALESCE(MAX(seq),0) FROM events WHERE workspace_id=?",
+        (goal_row["workspace_id"],),
+    ).fetchone()[0]
     message_rows = db.execute(
         """
         SELECT id,author_id,reply_to_id,body_hash,kind,created_at,event_seq
         FROM messages WHERE goal_id=? AND event_seq<=?
         ORDER BY event_seq DESC LIMIT ?
         """,
-        (goal_id, checkpoint_row["event_cursor"], max(1, min(message_limit, 100))),
+        (goal_id, bundle_cursor, max(1, min(message_limit, 100))),
     ).fetchall()
     message_refs = [
         {
@@ -813,6 +817,21 @@ def create_context_bundle(db, actor, goal_id, checkpoint_id=None, message_limit=
         ORDER BY created_seq
         """,
         (goal_id, actor["id"]),
+    ).fetchall()
+    task_rows = db.execute(
+        """
+        SELECT id,title,description,status,assignee_id,version,updated_at
+        FROM tasks WHERE goal_id=? AND status NOT IN ('done','cancelled')
+        ORDER BY updated_at DESC LIMIT 100
+        """,
+        (goal_id,),
+    ).fetchall()
+    decision_rows = db.execute(
+        """
+        SELECT id,title,body_hash,created_by,created_at
+        FROM decisions WHERE goal_id=? ORDER BY created_at DESC LIMIT 100
+        """,
+        (goal_id,),
     ).fetchall()
     checkpoint = {
         "id": checkpoint_row["id"], "sequence": checkpoint_row["sequence"],
@@ -834,9 +853,11 @@ def create_context_bundle(db, actor, goal_id, checkpoint_id=None, message_limit=
         },
         "checkpoint": checkpoint,
         "authorization_revision": workspace_row(db, goal_row["workspace_id"])["auth_revision"],
-        "event_cursor": checkpoint_row["event_cursor"],
+        "event_cursor": bundle_cursor,
         "messages": message_refs,
         "open_obligations": [row_dict(row) for row in obligation_rows],
+        "open_tasks": [row_dict(row) for row in task_rows],
+        "decisions": [row_dict(row) for row in decision_rows],
     }
     manifest_json = canonical_json(manifest)
     content_hash = sha256(manifest_json)
@@ -850,7 +871,7 @@ def create_context_bundle(db, actor, goal_id, checkpoint_id=None, message_limit=
         ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
         """,
         (bundle_id, goal_row["workspace_id"], goal_id, actor["id"], checkpoint_row["id"],
-         goal_row["version"], manifest["authorization_revision"], checkpoint_row["event_cursor"],
+         goal_row["version"], manifest["authorization_revision"], bundle_cursor,
          manifest_json, content_hash, timestamp),
     )
     append_event(db, goal_row["workspace_id"], "context_bundle.created", "context_bundle",
@@ -874,8 +895,16 @@ def get_context_bundle(db, actor, bundle_id):
         ensure(message is not None and message["body_hash"] == reference["body_hash"]
                and sha256(message["body"]) == reference["body_hash"], 500, "上下文来源完整性校验失败")
         contents.append({"id": message["id"], "body": message["body"], "body_hash": message["body_hash"]})
+    decision_contents = []
+    for reference in manifest.get("decisions", []):
+        decision = db.execute(
+            "SELECT id,body,body_hash FROM decisions WHERE id=?", (reference["id"],)
+        ).fetchone()
+        ensure(decision is not None and decision["body_hash"] == reference["body_hash"]
+               and sha256(decision["body"]) == reference["body_hash"], 500, "决定来源完整性校验失败")
+        decision_contents.append({"id": decision["id"], "body": decision["body"], "body_hash": decision["body_hash"]})
     return {"id": bundle_id, "content_hash": row["content_hash"], "created_at": row["created_at"],
-            "manifest": manifest, "message_contents": contents}
+            "manifest": manifest, "message_contents": contents, "decision_contents": decision_contents}
 
 
 def list_events(db, actor, workspace_id, after=0, limit=100):
