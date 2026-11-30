@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS principals (
@@ -252,6 +252,64 @@ CREATE TABLE IF NOT EXISTS context_bundles (
 CREATE INDEX IF NOT EXISTS bundles_principal ON context_bundles(principal_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS bundles_goal ON context_bundles(goal_id,created_at DESC);
 
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    goal_id TEXT NOT NULL REFERENCES goals(id),
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('open','assigned','in_progress','blocked','done','cancelled')),
+    assignee_id TEXT REFERENCES principals(id),
+    created_by TEXT NOT NULL REFERENCES principals(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS tasks_inbox ON tasks(assignee_id,status,updated_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_goal ON tasks(goal_id,status,updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    goal_id TEXT NOT NULL REFERENCES goals(id),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    body_hash TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES principals(id),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS decisions_goal ON decisions(goal_id,created_at DESC);
+CREATE TRIGGER IF NOT EXISTS decisions_are_immutable_update
+BEFORE UPDATE ON decisions BEGIN
+    SELECT RAISE(ABORT,'decisions are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS decisions_are_immutable_delete
+BEFORE DELETE ON decisions BEGIN
+    SELECT RAISE(ABORT,'decisions are append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS authorization_proposals (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    target_principal_id TEXT NOT NULL REFERENCES principals(id),
+    scope TEXT NOT NULL,
+    goal_id TEXT REFERENCES goals(id),
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+    created_by TEXT NOT NULL REFERENCES principals(id),
+    created_at TEXT NOT NULL,
+    decided_by TEXT REFERENCES principals(id),
+    decided_at TEXT,
+    auth_revision INTEGER,
+    decision_note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS authorization_proposals_inbox
+ON authorization_proposals(workspace_id,status,created_at DESC);
+CREATE INDEX IF NOT EXISTS authorization_proposals_principal
+ON authorization_proposals(created_by,status,created_at DESC);
+
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
@@ -313,12 +371,14 @@ class Store:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as connection:
             connection.execute("PRAGMA journal_mode=WAL")
-            connection.executescript(SCHEMA)
             current = connection.execute("PRAGMA user_version").fetchone()[0]
             if current > SCHEMA_VERSION:
                 raise RuntimeError(
                     f"Database schema {current} is newer than this runtime ({SCHEMA_VERSION})"
                 )
+            # All migrations in this increment are additive CREATE TABLE/INDEX/TRIGGER
+            # operations, so an existing v1 database is upgraded without rewriting data.
+            connection.executescript(SCHEMA)
             connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     @contextmanager

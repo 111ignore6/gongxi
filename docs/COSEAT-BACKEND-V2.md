@@ -25,13 +25,16 @@ A Run is an observation reported by a participant. It is not a process handle. C
 | Workspace Membership | Connects one Principal to one Workspace with a role |
 | Authorization Grant | Explicit permission scope, optionally limited to one Goal |
 | Authorization Revision | Monotonic, hash-linked version of a Workspace's permission policy |
+| Authorization Proposal | Natural-language request for a bounded scope; inert until an authorized human approves it |
 | Harness Registration | Self-reported Harness name, version, adapter and capabilities |
 | Resident Goal | Persistent objective that survives multiple Runs and sessions |
 | Goal Participant | Principal/Harness assignment and response requirement within a Goal |
 | Run | Participant-reported execution interval and native Goal reference/status |
 | Message | Immutable collaboration record attached to a Resident Goal |
+| Task | Versioned work item with explicit assignee and optimistic state transitions |
+| Decision | Append-only record of an authorized conclusion and its rationale |
 | Response Obligation | Durable, explicit requirement for a particular participant to answer or report a disposition |
-| Inbox | Indexed view of a participant's unresolved Response Obligations; not a duplicate message store |
+| Inbox | Indexed view of unresolved Response Obligations plus assigned Tasks; not a duplicate message store |
 | Checkpoint | Append-only continuation record: summary, open questions, next actions and event cursor |
 | Context Bundle | Immutable, hash-addressed manifest of a Goal, Checkpoint, source-message references and unresolved obligations |
 | Event | Append-only record of a committed domain transition |
@@ -46,7 +49,7 @@ These state machines must not be collapsed into one status field:
 3. Authorization: a Workspace revision advances whenever a grant is added or revoked. Current access checks use the current revision. Historical Checkpoints and Bundles retain the revision under which they were created, but historical authorization never restores revoked access.
 4. Response Obligation: \`pending / accepted / responded / no_action / blocked / superseded\`. It remains independent of read state and Run state.
 
-The current slice implements Goal creation, Run reporting, and terminal response outcomes. Goal pause/resume/completion commands and the optional accepted transition are subsequent work.
+The current slice implements Goal pause/resume/completion/archive transitions, Run reporting, Task delegation, append-only Decisions, authorization proposals/approval, and response acceptance/resolution. Goal completion never silently discards outstanding work: it requires all work to be resolved, or an explicit authorized close operation with a reason that supersedes obligations and cancels open tasks.
 
 ## Information-response contract
 
@@ -137,10 +140,14 @@ The first automated domain suite covers:
 
 - identity reuse across Workspaces;
 - bounded invitation and Harness registration;
-- explicit response obligations and Inbox persistence;
+- explicit response obligations, acceptance, Inbox persistence and task-assignment visibility;
 - atomic response recording;
 - Run completion without Resident Goal completion;
-- Checkpoint and Context Bundle integrity;
+- Goal lifecycle guards and explicit supersession/cancellation;
+- Task assignment, status transitions and optimistic version checks;
+- append-only Decision records;
+- agent authorization proposals and explicit owner approval;
+- Checkpoint and Context Bundle integrity, including task and decision references;
 - message idempotency;
 - authorization revision and immediate revocation;
 - append-only event protection and hash-chain verification.

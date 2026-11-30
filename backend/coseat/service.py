@@ -13,6 +13,7 @@ from .security import digest, issue_token
 
 
 DEFAULT_MEMBER_SCOPES = (
+    "workspace:read",
     "goal:read",
     "goal:participate",
     "message:read",
@@ -23,6 +24,7 @@ DEFAULT_MEMBER_SCOPES = (
     "checkpoint:write",
     "context:read",
     "events:read",
+    "authorization:propose",
 )
 ALLOWED_SCOPES = frozenset(
     DEFAULT_MEMBER_SCOPES
@@ -892,11 +894,12 @@ def list_events(db, actor, workspace_id, after=0, limit=100):
     rows = rows[:bounded_limit]
     events = []
     owner_can_audit = _has_scope(db, actor, workspace_id, "audit:read")
+    can_manage_authorization = owner_can_audit or _has_scope(db, actor, workspace_id, "authorization:grant")
     for row in rows:
         payload = json.loads(row["payload_json"])
         visible = True
         hide_timestamp = False
-        if row["event_type"] in ("response.obligation_created", "response.obligation_resolved"):
+        if row["event_type"] in ("response.obligation_created", "response.obligation_accepted", "response.obligation_resolved", "response.obligation_superseded"):
             obligation = db.execute(
                 "SELECT assignee_id,message_id FROM response_obligations WHERE id=?",
                 (row["entity_id"],),
@@ -911,8 +914,8 @@ def list_events(db, actor, workspace_id, after=0, limit=100):
             is_author = message_author == actor["id"]
             visible = owner_can_audit or is_assignee or is_author
             hide_timestamp = is_author and not is_assignee and not owner_can_audit
-        if row["event_type"] in ("authorization.revised", "invite.created", "membership.created"):
-            visible = owner_can_audit
+        if row["event_type"] in ("authorization.revised", "authorization.proposed", "authorization.proposal_decided", "invite.created", "membership.created"):
+            visible = can_manage_authorization
         if not visible:
             continue
         event_value = {

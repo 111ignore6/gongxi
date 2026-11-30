@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .db import Store
-from . import service
+from . import service, workflows
 
 
 class Input(BaseModel):
@@ -121,6 +121,46 @@ def _bearer(request: Request):
 
 def _actor(db, request: Request):
     return service.authenticate(db, _bearer(request))
+
+
+
+class GoalPatch(Input):
+    expected_version: int = Field(ge=1)
+    state: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+    close_open_items: bool = False
+    reason: str = Field(default="", max_length=4000)
+
+
+class TaskCreateBody(Input):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=10000)
+    assignee_id: str | None = None
+
+
+class TaskPatchBody(Input):
+    expected_version: int = Field(ge=1)
+    status: str | None = None
+    assignee_id: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=10000)
+
+
+class DecisionBody(Input):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20000)
+
+
+class AuthorizationProposalBody(Input):
+    scope: str = Field(min_length=1, max_length=80)
+    goal_id: str | None = None
+    reason: str = Field(min_length=1, max_length=4000)
+
+
+class AuthorizationProposalDecisionBody(Input):
+    approve: bool
+    note: str = Field(default="", max_length=4000)
 
 
 def create_app(data_dir=None):
@@ -318,7 +358,9 @@ def create_app(data_dir=None):
     ):
         with store.transaction() as db:
             actor = _actor(db, request)
-            return service.list_inbox(db, actor, workspace_id, after, limit)
+            result = service.list_inbox(db, actor, workspace_id, after, limit)
+            result["assigned_tasks"] = workflows.list_assigned_tasks(db, actor, workspace_id)
+            return result
 
     @app.post("/api/v2/obligations/{obligation_id}/respond")
     def respond(obligation_id: str, body: RespondBody, request: Request):
@@ -366,6 +408,77 @@ def create_app(data_dir=None):
             actor = _actor(db, request)
             return service.revise_grant(
                 db, actor, workspace_id, body.principal_id, body.scope, body.revoke, body.goal_id
+            )
+
+
+    @app.patch("/api/v2/goals/{goal_id}")
+    def patch_goal(goal_id: str, body: GoalPatch, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.transition_goal(
+                db, actor, goal_id, body.state, body.title, body.description,
+                body.expected_version, body.close_open_items, body.reason
+            )
+
+    @app.post("/api/v2/goals/{goal_id}/tasks")
+    def create_task(goal_id: str, body: TaskCreateBody, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.create_task(db, actor, goal_id, body.title, body.description, body.assignee_id)
+
+    @app.get("/api/v2/goals/{goal_id}/tasks")
+    def list_goal_tasks(goal_id: str, request: Request):
+        with store.transaction() as db:
+            actor = _actor(db, request)
+            return {"items": workflows.list_tasks(db, actor, goal_id)}
+
+    @app.patch("/api/v2/tasks/{task_id}")
+    def patch_task(task_id: str, body: TaskPatchBody, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.update_task(
+                db, actor, task_id, body.expected_version, body.status, body.assignee_id,
+                "assignee_id" in body.model_fields_set, body.title, body.description
+            )
+
+    @app.post("/api/v2/goals/{goal_id}/decisions")
+    def record_decision(goal_id: str, body: DecisionBody, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.create_decision(db, actor, goal_id, body.title, body.body)
+
+    @app.get("/api/v2/goals/{goal_id}/decisions")
+    def list_goal_decisions(goal_id: str, request: Request):
+        with store.transaction() as db:
+            actor = _actor(db, request)
+            return {"items": workflows.list_decisions(db, actor, goal_id)}
+
+    @app.post("/api/v2/obligations/{obligation_id}/accept")
+    def accept_obligation(obligation_id: str, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.accept_obligation(db, actor, obligation_id)
+
+    @app.post("/api/v2/workspaces/{workspace_id}/authorization-proposals")
+    def propose_authorization(workspace_id: str, body: AuthorizationProposalBody, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.propose_authorization(
+                db, actor, workspace_id, body.scope, body.reason, body.goal_id
+            )
+
+    @app.get("/api/v2/workspaces/{workspace_id}/authorization-proposals")
+    def list_authorization_proposals(workspace_id: str, request: Request):
+        with store.transaction() as db:
+            actor = _actor(db, request)
+            return {"items": workflows.list_authorization_proposals(db, actor, workspace_id)}
+
+    @app.post("/api/v2/authorization-proposals/{proposal_id}/decision")
+    def decide_authorization(proposal_id: str, body: AuthorizationProposalDecisionBody, request: Request):
+        with store.transaction(write=True) as db:
+            actor = _actor(db, request)
+            return workflows.decide_authorization_proposal(
+                db, actor, proposal_id, body.approve, body.note
             )
 
     return app
