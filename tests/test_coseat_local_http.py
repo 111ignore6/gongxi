@@ -71,7 +71,7 @@ class LocalAccessHttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", prefix + "/local/pair")[0], 403)
         self.assertEqual(self.request("POST", prefix + "/local/pair",
                                       {"Origin": "https://invalid.example"})[0], 403)
-        self.assertEqual(self.request("GET", "/local-access")[0], 200)
+        self.assertEqual(self.request("GET", "/local-access")[0], 404)
         with self.app.state.store.transaction(write=True) as db:
             owner = service.setup_owner(db, "Owner", "Space")
         status, body, cookies = self.request("POST", prefix + "/local/pair", origin)

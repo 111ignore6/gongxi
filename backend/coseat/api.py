@@ -2,12 +2,11 @@
 from contextlib import asynccontextmanager
 import ipaddress
 import os
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .db import Store
@@ -253,21 +252,6 @@ def create_app(data_dir=None, *, allow_test_setup=False):
         service.ensure(allow_test_setup, 403, "请使用本机初始化工具创建 owner")
         with store.transaction(write=True) as db:
             return service.setup_owner(db, body.display_name, body.workspace_name, body.client_token)
-
-    @app.get("/local-access")
-    def local_access_page():
-        return FileResponse(Path(__file__).with_name("local_access.html"), headers={
-            "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-            "Cache-Control": "no-store",
-        })
-
-    @app.get("/local-access.js")
-    def local_access_script():
-        return FileResponse(Path(__file__).with_name("local_access.js"), media_type="application/javascript")
-
-    @app.get("/local-access.css")
-    def local_access_style():
-        return FileResponse(Path(__file__).with_name("local_access.css"), media_type="text/css")
 
     @app.post("/api/v2/local/pair")
     def pair_browser(request: Request):

@@ -25,7 +25,7 @@
 | backend/coseat/service.py | 身份、成员、授权、目标、Run、消息、Inbox、事件、上下文 |
 | backend/coseat/workflows.py | Goal 状态、任务、决定、授权申请、响应接受 |
 | backend/coseat/api.py | FastAPI v2 路由与错误映射 |
-| scripts/runtime.py / start.cmd | 旧版运行管理；尚未成为 v2 免密码入口 |
+| scripts/runtime.py / start.cmd | 当前稳定版唯一日常入口；自动准备依赖并复用服务；v2 尚未接管 |
 | scripts/agent_client.py / skills/gongxi/SKILL.md | 旧版客户端与 Skill；不得宣称已适配 v2 |
 | tests/test_coseat* | v2 域测试、工作流及初步 HTTP 相关测试 |
 | docs/COSEAT-BACKEND-V2.md | 域模型与早期 API 合同；与实际代码交叉核对 |
@@ -36,13 +36,15 @@
 
 本轮新增 Windows DPAPI 本机初始化工具、受保护浏览器配对与独立会话、默认禁用 HTTP setup、Host/Origin 校验及最小身份页面。详见 [本机身份接续](COSEAT-LOCAL-ACCESS.md)。尚未完成真实 Windows/浏览器验收。
 
-新增开发预览启动器 scripts/coseat_local.py launch 与 start-v2-preview.cmd：启动前独占端口，已有身份无需重复输入名称，打开本机浏览器，暂不自动复用其他进程。它不是最终统一启动入口。
+为避免双入口和半成品体验，已移除 v2 预览启动器及临时身份页面。日常唯一入口仍是根目录 start.cmd，启动当前稳定界面；v2 后端仅供开发和自动化测试，直到新 UI、身份接续、迁移与回滚验收完成才会成为日常入口。
 
 仍缺：统一免密码启动器、凭证轮换/恢复、成员撤销/恢复及 owner 交接、v2 CLI/Skill、完整 HTTP 黑盒测试、真实 Harness 联调、迁移、最终前端与性能验收。不能把旧版可用性算作新版。
 
 已知风险（优先修正）：默认 HTTP setup 已关闭，本机工具负责初始化；浏览器采用独立会话但首次绑定仍需终端批准，需实机验证；代理拥有自己创建的 workspace 的 wildcard（旧测试允许），但不能直接调整授权，未来需明确是否禁止 agent 创建工作区以及处理既有记录；goal 限定 scope 与 workspace-wide event/inbox/context 路径需要逐项核对；消息 idempotency 已按数据库 UNIQUE(author_id,idempotency_key) 修正查找范围，仍需验证所有副作用重试；角色只是描述不能替代 scope；授权撤销不等同全局凭证撤销；现有 Run 不是外部进程句柄。事件 hash 链不是防御具有本机数据库写权限的攻击者的密码学证明。
 
 ## 3. 运行、开发与验证
+
+日常 Windows 用户只需双击根目录 start.cmd；首次自动安装依赖，后续自动复用运行实例。使用 start.cmd stop 停止、start.cmd status 查看状态。手动环境修复入口为 scripts/setup.cmd。v2 不提供独立预览入口。
 
 从现有 git 工作树执行，不重新克隆到其他位置；本地实际路径由操作者确定。当前开发分支 feat/coseat-backend-core-v2；main 仍保留旧版。提交前检查 git status --short、git rev-parse --show-toplevel、git branch --show-current。不得 reset --hard 或覆盖不属于本任务的修改。
 

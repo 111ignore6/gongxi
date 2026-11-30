@@ -8,14 +8,7 @@ from backend.coseat import service, windows_credentials
 from scripts import coseat_local
 
 
-class LocalLauncherTests(unittest.TestCase):
-    def test_occupied_port_is_not_replaced(self):
-        with coseat_local.bind_local(0) as first:
-            port = first.getsockname()[1]
-            with self.assertRaises(OSError):
-                coseat_local.bind_local(port)
-            self.assertEqual(first.getsockname()[1], port)
-
+class WindowsCredentialTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows CurrentUser DPAPI only")
     def test_dpapi_owner_setup_reuse_and_missing_credential(self):
         with tempfile.TemporaryDirectory() as temp:
