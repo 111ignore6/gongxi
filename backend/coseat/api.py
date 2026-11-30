@@ -7,11 +7,11 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .db import Store
-from . import service, workflows
+from . import service, workflows, local_access
 
 
 class Input(BaseModel):
@@ -120,7 +120,9 @@ def _bearer(request: Request):
 
 
 def _actor(db, request: Request):
-    return service.authenticate(db, _bearer(request))
+    if request.headers.get("authorization"):
+        return service.authenticate(db, _bearer(request))
+    return local_access.authenticate_session(db, request.cookies.get(local_access.SESSION_COOKIE))
 
 
 
@@ -163,7 +165,7 @@ class AuthorizationProposalDecisionBody(Input):
     note: str = Field(default="", max_length=4000)
 
 
-def create_app(data_dir=None):
+def create_app(data_dir=None, *, allow_test_setup=False):
     store = Store(data_dir)
 
     @asynccontextmanager
@@ -193,7 +195,25 @@ def create_app(data_dir=None):
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         unsafe = request.method not in ("GET", "HEAD", "OPTIONS")
-        if unsafe and request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        host = request.headers.get("host", "")
+        try:
+            parsed_host = urlsplit("http://" + host)
+            valid_host = (
+                parsed_host.hostname == "127.0.0.1"
+                and parsed_host.username is None and parsed_host.password is None
+                and not parsed_host.path and not parsed_host.query and not parsed_host.fragment
+                and (parsed_host.port is None or 1 <= parsed_host.port <= 65535)
+                and host == ("127.0.0.1" + (f":{parsed_host.port}" if parsed_host.port else ""))
+            )
+        except ValueError:
+            valid_host = False
+        local_write = request.url.path.startswith("/api/v2/local/")
+        cookie_write = bool(request.cookies.get(local_access.SESSION_COOKIE)) and not request.headers.get("authorization")
+        if not valid_host:
+            response = JSONResponse(status_code=403, content={"error": {"code": 403, "message": "仅接受本机地址"}})
+        elif unsafe and (local_write or cookie_write) and not request.headers.get("origin"):
+            response = JSONResponse(status_code=403, content={"error": {"code": 403, "message": "缺少同源校验"}})
+        elif unsafe and request.headers.get("sec-fetch-site", "").lower() == "cross-site":
             response = JSONResponse(status_code=403, content={"error": {"code": 403, "message": "拒绝跨站写入"}})
         else:
             origin = request.headers.get("origin")
@@ -230,8 +250,57 @@ def create_app(data_dir=None):
 
     @app.post("/api/v2/setup")
     def setup(body: SetupBody):
+        service.ensure(allow_test_setup, 403, "请使用本机初始化工具创建 owner")
         with store.transaction(write=True) as db:
             return service.setup_owner(db, body.display_name, body.workspace_name, body.client_token)
+
+    @app.get("/local-access")
+    def local_access_page():
+        return FileResponse(Path(__file__).with_name("local_access.html"), headers={
+            "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Cache-Control": "no-store",
+        })
+
+    @app.get("/local-access.js")
+    def local_access_script():
+        return FileResponse(Path(__file__).with_name("local_access.js"), media_type="application/javascript")
+
+    @app.get("/local-access.css")
+    def local_access_style():
+        return FileResponse(Path(__file__).with_name("local_access.css"), media_type="text/css")
+
+    @app.post("/api/v2/local/pair")
+    def pair_browser(request: Request):
+        with store.transaction(write=True) as db:
+            ticket, code = local_access.begin_pairing(db, request.cookies.get(local_access.PAIR_COOKIE))
+        response = JSONResponse({"code": code, "expires_in": local_access.PAIR_SECONDS})
+        response.set_cookie(local_access.PAIR_COOKIE, ticket, max_age=local_access.PAIR_SECONDS,
+                            httponly=True, samesite="strict", path="/api/v2/local",
+                            secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/api/v2/local/claim")
+    def claim_browser(request: Request):
+        with store.transaction(write=True) as db:
+            token = local_access.claim_pairing(db, request.cookies.get(local_access.PAIR_COOKIE))
+        if token is None:
+            return JSONResponse({"status": "pending"}, status_code=202)
+        response = JSONResponse({"status": "authenticated"})
+        response.set_cookie(local_access.SESSION_COOKIE, token, max_age=local_access.SESSION_SECONDS,
+                            httponly=True, samesite="strict", path="/api/v2",
+                            secure=request.url.scheme == "https")
+        response.delete_cookie(local_access.PAIR_COOKIE, path="/api/v2/local", httponly=True,
+                               samesite="strict", secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/api/v2/local/logout")
+    def logout_browser(request: Request):
+        with store.transaction(write=True) as db:
+            local_access.revoke_session(db, request.cookies.get(local_access.SESSION_COOKIE))
+        response = JSONResponse({"status": "signed_out"})
+        response.delete_cookie(local_access.SESSION_COOKIE, path="/api/v2", httponly=True,
+                               samesite="strict", secure=request.url.scheme == "https")
+        return response
 
     @app.post("/api/v2/workspaces")
     def new_workspace(body: WorkspaceBody, request: Request):

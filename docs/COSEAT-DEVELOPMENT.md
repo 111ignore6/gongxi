@@ -34,9 +34,11 @@
 
 已提交增量：邀请权限不得超过邀请者权限，接受时重新验证邀请者有效权限；直接授权及申请审批要求已授权的人类；限制授权管理权限授予人类，检查目标归属工作区（4d9d7dc）。本轮增加 v2 消息游标分页、单条读取、页字节预算、跨工作区幂等冲突修复、长历史基准脚本及 CI。当前增量测试结果以对应提交的 CI 为准，本文不预填通过。
 
-仍缺：免密码启动、浏览器安全会话、凭证轮换/恢复、成员撤销/恢复及 owner 交接、v2 CLI/Skill、完整 HTTP 黑盒测试、真实 Harness 联调、迁移、最终前端与性能验收。不能把旧版可用性算作新版。
+本轮新增 Windows DPAPI 本机初始化工具、受保护浏览器配对与独立会话、默认禁用 HTTP setup、Host/Origin 校验及最小身份页面。详见 [本机身份接续](COSEAT-LOCAL-ACCESS.md)。尚未完成真实 Windows/浏览器验收。
 
-已知风险（优先修正）：首次 setup 依赖先到先得，缺少可信本机引导；当前 HTTP 以 bearer 为主；代理拥有自己创建的 workspace 的 wildcard（旧测试允许），但不能直接调整授权，未来需明确是否禁止 agent 创建工作区以及处理既有记录；goal 限定 scope 与 workspace-wide event/inbox/context 路径需要逐项核对；消息 idempotency 已按数据库 UNIQUE(author_id,idempotency_key) 修正查找范围，仍需验证所有副作用重试；角色只是描述不能替代 scope；授权撤销不等同全局凭证撤销；现有 Run 不是外部进程句柄。事件 hash 链不是防御具有本机数据库写权限的攻击者的密码学证明。
+仍缺：统一免密码启动器、凭证轮换/恢复、成员撤销/恢复及 owner 交接、v2 CLI/Skill、完整 HTTP 黑盒测试、真实 Harness 联调、迁移、最终前端与性能验收。不能把旧版可用性算作新版。
+
+已知风险（优先修正）：默认 HTTP setup 已关闭，本机工具负责初始化；浏览器采用独立会话但首次绑定仍需终端批准，需实机验证；代理拥有自己创建的 workspace 的 wildcard（旧测试允许），但不能直接调整授权，未来需明确是否禁止 agent 创建工作区以及处理既有记录；goal 限定 scope 与 workspace-wide event/inbox/context 路径需要逐项核对；消息 idempotency 已按数据库 UNIQUE(author_id,idempotency_key) 修正查找范围，仍需验证所有副作用重试；角色只是描述不能替代 scope；授权撤销不等同全局凭证撤销；现有 Run 不是外部进程句柄。事件 hash 链不是防御具有本机数据库写权限的攻击者的密码学证明。
 
 ## 3. 运行、开发与验证
 

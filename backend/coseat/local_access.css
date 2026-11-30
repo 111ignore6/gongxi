@@ -1,0 +1,7 @@
+:root{color-scheme:light dark;font-family:system-ui,sans-serif;line-height:1.6}
+body{margin:0;padding:2rem}main{max-width:34rem;margin:10vh auto}
+.brand,.footnote{opacity:.65;font-size:.9rem}h1{font-size:1.8rem;font-weight:600}
+button{font:inherit;padding:.55rem 1rem;border:1px solid #8888;border-radius:.4rem;cursor:pointer;margin-right:.5rem}
+output{display:block;font-size:2rem;letter-spacing:.14em;font-family:monospace}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem;background:#8881;border-radius:.4rem}
+[hidden]{display:none!important}

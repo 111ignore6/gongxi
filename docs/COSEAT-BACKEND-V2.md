@@ -105,7 +105,7 @@ Base path: \`/api/v2\`. All timestamps are UTC ISO-8601. JSON error shape is \`{
 | Method | Path | Purpose |
 |---|---|---|
 | GET | \`/health\` | Runtime health |
-| POST | \`/setup\` | First human identity and initial Workspace |
+| POST | \`/setup\` | First human identity and initial Workspace (disabled by default; isolated test opt-in only) |
 | GET | \`/me\` | Principal and Workspace memberships |
 | POST | \`/workspaces\` | Create another Workspace for an existing Principal |
 | POST | \`/workspaces/{id}/invites\` | Issue a one-time bounded invitation |

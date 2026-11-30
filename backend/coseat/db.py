@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS principals (
@@ -31,6 +31,26 @@ CREATE TABLE IF NOT EXISTS credentials (
     revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS credentials_principal ON credentials(principal_id);
+
+CREATE TABLE IF NOT EXISTS browser_pairings (
+    ticket_hash TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    approved_credential_id TEXT REFERENCES credentials(id),
+    claimed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS browser_pairings_expiry ON browser_pairings(expires_at);
+
+CREATE TABLE IF NOT EXISTS browser_sessions (
+    token_hash TEXT PRIMARY KEY,
+    credential_id TEXT NOT NULL REFERENCES credentials(id),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS browser_sessions_expiry ON browser_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS browser_sessions_credential ON browser_sessions(credential_id);
 
 CREATE TABLE IF NOT EXISTS workspaces (
     id TEXT PRIMARY KEY,

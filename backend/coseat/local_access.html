@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>共席 · 本机身份</title><link rel="stylesheet" href="/local-access.css">
+<script src="/local-access.js" defer></script></head>
+<body><main><p class="brand">共席 / COSEAT</p><h1>本机身份接续</h1>
+<p id="status" role="status">正在检查浏览器会话…</p>
+<section id="pairing" hidden><p>在本机终端批准下方一次性配对码。它不是密码，不需要保存。</p>
+<output id="code"></output><pre id="command"></pre><p>只批准你本人发起的配对请求。</p></section>
+<button id="pair" hidden>绑定此浏览器</button><button id="claim" hidden>我已批准，继续</button>
+<button id="logout" hidden>退出本机浏览器</button>
+<p class="footnote">开发版身份入口；讨论界面尚未接入。</p></main></body></html>

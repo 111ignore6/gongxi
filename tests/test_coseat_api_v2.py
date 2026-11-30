@@ -14,6 +14,9 @@ class CoseatApiV2ContractTests(unittest.TestCase):
         paths = schema["paths"]
         expected = (
             "/api/v2/setup",
+            "/api/v2/local/pair",
+            "/api/v2/local/claim",
+            "/api/v2/local/logout",
             "/api/v2/workspaces/{workspace_id}/goals",
             "/api/v2/goals/{goal_id}",
             "/api/v2/goals/{goal_id}/messages",
