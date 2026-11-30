@@ -69,7 +69,18 @@ class RuntimeAcceptanceTests(unittest.TestCase):
                                           "url": "http://127.0.0.1:4284",
                                           "instance_id": "internal"}, SimpleNamespace(json=False))
         self.assertEqual(output.getvalue().splitlines(),
-                         ["共席已启动。", "打开地址：http://127.0.0.1:4284"])
+                         ["共席已启动。", "访问地址：http://127.0.0.1:4284"])
+        self.assertNotIn("instance_id", output.getvalue())
+
+    def test_user_facing_status_output_is_minimal(self):
+        from types import SimpleNamespace
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            runtime_manager.status_result({"ok": True, "running": True,
+                                           "url": "http://127.0.0.1:4284",
+                                           "instance_id": "internal"}, SimpleNamespace(json=False))
+        self.assertEqual(output.getvalue().splitlines(),
+                         ["共席正在运行。", "访问地址：http://127.0.0.1:4284"])
         self.assertNotIn("instance_id", output.getvalue())
 
     def test_only_one_root_start_entry_remains(self):

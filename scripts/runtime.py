@@ -351,7 +351,7 @@ def run_status(args):
     }
     if same:
         result.update({"instance_id": health.get("instance_id"), "pid": health.get("pid"), "version": health.get("version")})
-    return output(result, args.json)
+    return status_result(result, args)
 
 
 def run_stop(args):
@@ -471,8 +471,8 @@ def fail(message, as_json=False, code=1):
 def start_result(value, args):
     if args.json:
         return output(value, True)
-    print("共席已在运行，正在打开。" if value.get("reused") else "共席已启动。")
-    print("打开地址：" + value["url"])
+    print("共席已在运行。" if value.get("reused") else "共席已启动。")
+    print("访问地址：" + value["url"])
     return 0
 
 
@@ -490,6 +490,19 @@ def stop_result(value, args):
         print("共席已停止，讨论数据已保留。")
     else:
         print("共席当前没有运行中的实例。")
+    return 0
+
+
+def status_result(value, args):
+    if args.json:
+        return output(value, True)
+    if value.get("running"):
+        print("共席正在运行。")
+        print("访问地址：" + value["url"])
+    elif value.get("foreign"):
+        print("指定端口被其他服务占用；共席未作任何修改。")
+    else:
+        print("共席当前未运行。")
     return 0
 
 
