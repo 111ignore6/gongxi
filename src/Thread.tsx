@@ -1,0 +1,169 @@
+import {Assets,Tray,type Item} from './Files'
+import {Paperclip} from 'lucide-react'
+import {useEffect,useLayoutEffect,useRef,useState,useMemo,memo} from 'react'
+import {ArrowDown,ArrowUp,AtSign,ChartNoAxesColumn,Check,CheckCheck,Copy,CornerUpLeft,FilePlus2,MessageSquarePlus,Reply,TextQuote,X} from 'lucide-react'
+import {Avatar} from './Art'
+import {Button} from './components/ui/button'
+import {Badge} from './components/ui/badge'
+import {type View,type Post,md,who,labelDate,shortTime,members} from './domain'
+import {type Desk} from './session'
+export type Show=(name:string,post?:Post)=>void
+export function Icon({label,children,onClick,selected=false}:{label:string,children:React.ReactNode,onClick:()=>void,selected?:boolean}){
+  return <button type="button" title={label} aria-label={label} className={'icon '+(selected?'selected':'')} onClick={onClick}>{children}</button>
+}
+const Markdown=memo(({text}:{text:string})=>{
+  const html=useMemo(()=>md.render(text),[text])
+  return <div className="prose" dangerouslySetInnerHTML={{__html:html}}/>
+})
+function Poll({v,p,d}:{v:View,p:Post,d:Desk}){
+  const votes=v.votes.filter(x=>x.post===p.id)
+  const mine=votes.find(x=>x.member===1)
+  return <div className="poll">
+    <div className="row"><ChartNoAxesColumn size={17}/><b>单选投票</b><small>{votes.length} 人已投票</small></div>
+    <strong>{p.text}</strong>
+    {(JSON.parse(p.options!) as string[]).map((o,i)=>{
+      const count=votes.filter(x=>x.choice===i).length
+      const pct=votes.length?Math.round(count/votes.length*100):0
+      return <button key={i} disabled={!!v.room.archived} aria-pressed={mine?.choice===i} onClick={()=>d.write('vote',{post:p.id,choice:i}).catch(e=>d.notify(e.message))}>
+        <span className="fill" style={{width:pct+'%'}}/><span className="radio">{mine?.choice===i&&<Check size={12}/>}</span><span>{o}</span><span>{count} 票</span><b>{pct}%</b>
+      </button>
+    })}
+  </div>
+}
+function Composer({d,v,show,reply,setReply,input,files,change}:{files:Item[],change:(a:Item[])=>void,d:Desk,v:View,show:Show,reply?:Post,setReply:(p?:Post)=>void,input:React.RefObject<HTMLTextAreaElement|null>}){
+  const key='draft-'+d.id
+  const [draft,setDraft]=useState(()=>sessionStorage.getItem(key)||'')
+  const [mention,setMention]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const picker=useRef<HTMLInputElement>(null)
+  const composing=useRef(false)
+  const [drag,setDrag]=useState(false)
+  const [ctrl,setCtrl]=useState(localStorage.sendKey==='ctrl')
+  const nonce=useRef(crypto.randomUUID())
+  const update=(s:string)=>{setDraft(s);sessionStorage.setItem(key,s);nonce.current=crypto.randomUUID()}
+  useLayoutEffect(()=>{
+    const el=input.current
+    if(!el||CSS.supports('field-sizing','content'))return
+    const fit=()=>{el.style.height='auto';el.style.height=el.scrollHeight+'px'}
+    fit();window.addEventListener('resize',fit)
+    return ()=>window.removeEventListener('resize',fit)
+  },[draft])
+  useEffect(()=>{nonce.current=crypto.randomUUID()},[files,reply])
+  function pick(list:FileList){
+    if(busy)return
+    change([...files,...Array.from(list)])
+    input.current?.focus()
+  }
+  async function send(e:React.FormEvent){
+    e.preventDefault()
+    if(busy||composing.current||(!draft.trim()&&!files.length))return
+    setBusy(true)
+    try{
+      const payload={text:draft,reply:reply?.id,nonce:nonce.current,refs:files.flatMap(f=>f instanceof File?[]:[f.id])}
+      const body=new FormData()
+      body.set('message',JSON.stringify(payload))
+      for(const f of files)if(f instanceof File)body.append('file',f)
+      await d.write('say',body.has('file')?body:payload)
+      change([])
+      update('');setReply();setMention(false)
+    }catch(e){d.notify((e as Error).message)}finally{setBusy(false);input.current?.focus()}
+  }
+  if(v.room.archived)return <div className="restore">讨论已归档 <Button variant="outline" onClick={()=>d.write('edit',{archived:0}).catch(e=>d.notify(e.message))}>恢复讨论</Button></div>
+  return <form method="post" aria-label="发表观点" onSubmit={send} className={'editor'+(drag?' dragging':'')}
+    onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDrag(true)}}}
+    onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDrag(false)}}
+    onDrop={e=>{setDrag(false);if(e.dataTransfer.files.length){e.preventDefault();pick(e.dataTransfer.files)}}}>
+    <input hidden type="file" multiple ref={picker} onChange={e=>{if(e.target.files)pick(e.target.files);e.target.value=''}}/>
+    {!!files.length&&<Tray files={files} remove={i=>{if(!busy)change(files.filter((_,j)=>j!==i))}}/>}
+    {reply&&<div className="reply row"><Reply/><span>回复 {who(v,reply.author)}　{reply.text}</span><Icon label="取消回复" onClick={()=>setReply()}><X/></Icon></div>}
+    <textarea aria-label="发言内容" name="text" rows={1} maxLength={8000} ref={input} value={draft} readOnly={busy}
+      onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();pick(e.clipboardData.files)}}}
+      onCompositionStart={()=>composing.current=true} onCompositionEnd={()=>composing.current=false}
+      onChange={e=>update(e.target.value)} placeholder="写下想法，或粘贴图片、拖入文件…"
+      onKeyDown={e=>{
+        if(composing.current||e.nativeEvent.isComposing||e.keyCode===229)return
+        if(e.key==='Escape')setMention(false)
+        if(e.key==='Enter'&&!e.shiftKey&&!e.altKey&&((e.ctrlKey||e.metaKey)||(!ctrl&&!matchMedia('(pointer: coarse)').matches))){
+          e.preventDefault();if(e.repeat)return;e.currentTarget.form?.requestSubmit()
+        }
+      }}/>
+    <div className="row tools">
+      <Icon label="添加文件或图片" onClick={()=>picker.current?.click()}><Paperclip/></Icon>
+      <Icon label="提及成员" selected={mention} onClick={()=>setMention(!mention)}><AtSign/></Icon>
+      {mention&&<div className="mentions">{members(v).map(m=><button key={m.id} type="button" onClick={()=>{
+        const at=input.current?.selectionStart??draft.length
+        update(draft.slice(0,at)+'@'+m.name+' '+draft.slice(input.current?.selectionEnd??at))
+        setMention(false);input.current?.focus()
+        requestAnimationFrame(()=>input.current?.setSelectionRange(at+m.name.length+2,at+m.name.length+2))
+      }}><Avatar name={m.name} user={m.id===1}/>{m.name}</button>)}</div>}
+      <button type="button" aria-label="发起投票" onClick={()=>show('投票')} className="inlineBtn"><ChartNoAxesColumn/>发起投票</button>
+      <button type="button" className="keyMode" title="切换发送快捷键" onClick={()=>{localStorage.sendKey=ctrl?'enter':'ctrl';setCtrl(!ctrl);input.current?.focus()}}>{ctrl?'Ctrl + Enter 发送':'Enter 发送 · Shift + Enter 换行'}</button>
+      <Button type="submit" className="send" title="发送" aria-label="发送" disabled={busy||(!draft.trim()&&!files.length)}><ArrowUp/></Button>
+    </div>
+  </form>
+}
+const buffers=new Map<number,Item[]>()
+export function Thread({d,show}:{d:Desk,show:Show}){
+  const v=d.view!
+  const [reply,setReply]=useState<Post>()
+  const input=useRef<HTMLTextAreaElement>(null)
+  const [files,setFiles]=useState<Item[]>(()=>buffers.get(d.id)||[])
+  function change(next:Item[]){
+    if(next.length>6)return d.notify('每条发言最多 6 个文件')
+    if(next.some(f=>!f.size))return d.notify('不能添加空文件')
+    if(next.reduce((n,f)=>n+(f instanceof File?f.size:0),0)>16*1024*1024)return d.notify('单次上传合计不能超过 16 MB')
+    if(next.length)buffers.set(d.id,next);else buffers.delete(d.id)
+    setFiles(next)
+  }
+  useEffect(()=>{
+    const el=d.scroller.current
+    if(!el)return
+    let height=el.clientHeight
+    const resize=new ResizeObserver(()=>{
+      if(el.scrollHeight-el.scrollTop-height<35)el.scrollTop=el.scrollHeight
+      height=el.clientHeight
+    })
+    resize.observe(el)
+    return ()=>resize.disconnect()
+  },[])
+  return <main id="thread">
+    <div ref={d.scroller} onScroll={d.onScroll} className="flow" tabIndex={0} aria-label="讨论发言">
+      <div className="inner">
+      {v.more&&<button className="page" onClick={()=>d.page()}>查看更早的发言</button>}
+      {v.posts.length===0&&<div className="empty"><MessageSquarePlus/><h2>聊聊「{v.room.title}」</h2><p>写下第一个问题，或邀请 AI 一起讨论。</p><Button onClick={()=>show('邀请成员')} variant="outline">邀请成员</Button></div>}
+      {v.posts.map((p,i)=>{
+        const name=who(v,p.author)
+        return <div key={p.id}>
+          {(!i||labelDate(p.time)!==labelDate(v.posts[i-1].time))&&<div className="day">{labelDate(p.time)}</div>}
+          <article id={'post'+p.id}>
+            <Avatar name={name} user={p.author===1}/>
+            <div className="copy">
+              <div className="row byline"><b>{name}</b><Badge variant="secondary">{p.author===1?'我':'AI'}</Badge><time>{shortTime(p.time)}</time>
+                <div className="row actions">
+                  <Icon label="复制发言" onClick={()=>navigator.clipboard.writeText(p.text).then(()=>d.notify('已复制发言'),()=>d.notify('无法复制，请手动选择文字'))}><Copy/></Icon>
+                  {!v.room.archived&&<>
+                    <Icon label="引用回复" onClick={()=>{setReply(p);input.current?.focus()}}><CornerUpLeft/></Icon>
+                    <Icon label="记录结论或待办" onClick={()=>show('记录',p)}><FilePlus2/></Icon>
+                  </>}
+                </div>
+              </div>
+              {p.reply&&<button className="quote" onClick={()=>d.locate(p.reply)}><TextQuote/><span>{who(v,p.quotedAuthor)}　{p.quoted}</span></button>}
+              {p.options?<Poll d={d} p={p} v={v}/>:<Markdown text={p.text}/>}
+              <Assets files={p.files} add={v.room.archived?undefined:f=>{
+                if(!files.some(a=>!(a instanceof File)&&a.id===f.id))change([...files,f])
+                input.current?.focus()
+              }}/>
+              {v.pending.some(x=>x.post===p.id)&&<button className="due" onClick={()=>show('待回应')}>等待 {v.pending.filter(x=>x.post===p.id).map(x=>who(v,x.member)).join('、')} 回应</button>}
+            </div>
+          </article>
+        </div>
+      })}
+      {d.history&&<button className="page" onClick={()=>d.page(true)}>加载后续发言</button>}
+      </div>
+    </div>
+    <footer className="inner">
+      {(d.scrollUp||d.unseen||d.history)&&<button className="bottom" onClick={d.bottom}>{d.unseen?<CheckCheck/>:<ArrowDown/>}{d.unseen?'有新发言':'回到最新'}</button>}
+      <Composer files={files} change={change} d={d} v={v} input={input} show={show} reply={reply} setReply={setReply}/>
+    </footer>
+  </main>
+}

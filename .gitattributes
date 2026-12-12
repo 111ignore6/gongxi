@@ -8,3 +8,6 @@
 *.yml text eol=lf
 *.png binary
 *.jpg binary
+*.tsx text eol=lf
+*.ts text eol=lf
+*.svg text eol=lf
