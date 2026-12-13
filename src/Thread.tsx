@@ -1,3 +1,4 @@
+import {Outline} from './Outline'
 import {Assets,Tray,type Item} from './Files'
 import {Paperclip} from 'lucide-react'
 import {useEffect,useLayoutEffect,useRef,useState,useMemo,memo} from 'react'
@@ -127,7 +128,9 @@ export function Thread({d,show}:{d:Desk,show:Show}){
     return ()=>resize.disconnect()
   },[])
   return <main id="thread">
-    <div ref={d.scroller} onScroll={d.onScroll} className="flow" tabIndex={0} aria-label="讨论发言">
+    <div className="threadBody">
+    {v.posts.length>1&&<Outline flow={d.scroller} view={v}/>}
+    <div role="region" ref={d.scroller} onScroll={d.onScroll} className="flow" tabIndex={0} aria-label="讨论发言">
       <div className="inner">
       {v.more&&<button className="page" onClick={()=>d.page()}>查看更早的发言</button>}
       {v.posts.length===0&&<div className="empty"><MessageSquarePlus/><h2>聊聊「{v.room.title}」</h2><p>写下第一个问题，或邀请 AI 一起讨论。</p><Button onClick={()=>show('邀请成员')} variant="outline">邀请成员</Button></div>}
@@ -135,7 +138,7 @@ export function Thread({d,show}:{d:Desk,show:Show}){
         const name=who(v,p.author)
         return <div key={p.id}>
           {(!i||labelDate(p.time)!==labelDate(v.posts[i-1].time))&&<div className="day">{labelDate(p.time)}</div>}
-          <article id={'post'+p.id}>
+          <article tabIndex={-1} id={'post'+p.id}>
             <Avatar name={name} user={p.author===1}/>
             <div className="copy">
               <div className="row byline"><b>{name}</b><Badge variant="secondary">{p.author===1?'我':'AI'}</Badge><time>{shortTime(p.time)}</time>
@@ -160,6 +163,7 @@ export function Thread({d,show}:{d:Desk,show:Show}){
       })}
       {d.history&&<button className="page" onClick={()=>d.page(true)}>加载后续发言</button>}
       </div>
+    </div>
     </div>
     <footer className="inner">
       {(d.scrollUp||d.unseen||d.history)&&<button className="bottom" onClick={d.bottom}>{d.unseen?<CheckCheck/>:<ArrowDown/>}{d.unseen?'有新发言':'回到最新'}</button>}

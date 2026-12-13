@@ -68,6 +68,14 @@ with tempfile.TemporaryDirectory() as tmp:
    assert page.locator('.flow').evaluate('x=>x.scrollTop')==0
    page.locator('.page').first.click()
    page.locator('article').nth(66).wait_for()
+   rail=page.locator('.outlineRail a')
+   assert rail.count()==67
+   rail.nth(9).hover()
+   page.locator('.outlineTip').wait_for()
+   page.screenshot(path='tests/outline.png')
+   rail.nth(9).click()
+   page.locator("#post10:focus").wait_for()
+   page.locator('.outlineRail a[href="#post10"][aria-current=true]').wait_for()
    page.locator('.bottom').click()
    page.get_by_text('外观配色',exact=True).click()
    assert page.locator('.swatches button').count()==8
