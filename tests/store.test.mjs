@@ -38,3 +38,41 @@ test('files remain scoped to the room and access ends on revocation', t=>{
   db.write(owner,room,'revoke',{member:second.id})
   assert.ok(!db.authenticate(second.key))
 })
+
+test('plan updates are atomic, versioned, room scoped and traceable', t=>{
+  const {db,room,owner,member}=setup(t)
+  const write=(actor,action,b)=>db.write(actor,room,action,b)
+  const snapshot=()=>db.read(owner,room,new URLSearchParams()).notes
+  const batch={source:1,plan:'Iteration',tasks:[{text:'Design'},{text:'Build'}]}
+  assert.throws(()=>write(member,'plan',batch),{status:409})
+  write(member,'say',{reply:1,text:'I suggest splitting design and implementation.'})
+  assert.throws(()=>write(member,'plan',{...batch,tasks:[{text:'Design'},{text:'Build',assignee:1}]}),{status:403})
+  assert.equal(snapshot().length,0)
+  const [a,b]=write(member,'plan',batch).tasks
+  const claim=write(member,'claim',a)
+  assert.throws(()=>write(owner,'claim',a),{status:409})
+  assert.throws(()=>write(owner,'unnote',{note:a.task,version:a.version}),{status:409})
+  assert.throws(()=>write(member,'report',{...claim,status:'blocked',report:''}),{status:400})
+  const blocked=write(member,'report',{...claim,status:'blocked',report:'Missing input'})
+  const done=write(member,'report',{...blocked,status:'done',report:'Reviewed'})
+  const query=new URLSearchParams({history:a.task})
+  assert.equal(db.read(member,room,query).history.length,4)
+  const other=db.create({title:'Other'}).room
+  assert.throws(()=>db.read(owner,other,query),{status:404})
+  write(member,'claim',b)
+  write(owner,'revoke',{member:member.id})
+  assert.equal(snapshot().find(n=>n.id===b.task).assignee,null)
+  assert.equal(snapshot().find(n=>n.id===a.task).assignee,member.id)
+  write(owner,'unnote',{note:a.task,version:done.version})
+  assert.equal(snapshot().length,1)
+})
+
+test('original task notes remain editable and archived rooms reject new work',t=>{
+  const {db,owner,room}=setup(t)
+  db.write(owner,room,'note',{kind:'task',source:1,text:'Existing task'})
+  const [old]=db.read(owner,room,new URLSearchParams()).notes
+  assert.equal(old.version,0)
+  db.write(owner,room,'report',{task:old.id,version:0,assignee:1,status:'doing'})
+  db.write(owner,room,'edit',{archived:true})
+  assert.throws(()=>db.write(owner,room,'plan',{tasks:[{text:'Another'}]}),{status:409})
+})

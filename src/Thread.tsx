@@ -127,6 +127,14 @@ export function Thread({d,show}:{d:Desk,show:Show}){
     resize.observe(el)
     return ()=>resize.disconnect()
   },[])
+  const due=useMemo(()=>{
+    const result=new Map<number,number[]>()
+    for(const x of v.pending){
+      if(!result.has(x.post))result.set(x.post,[])
+      result.get(x.post)!.push(x.member)
+    }
+    return result
+  },[v.pending])
   return <main id="thread">
     <div className="threadBody">
     {v.posts.length>1&&<Outline flow={d.scroller} view={v}/>}
@@ -156,7 +164,7 @@ export function Thread({d,show}:{d:Desk,show:Show}){
                 if(!files.some(a=>!(a instanceof File)&&a.id===f.id))change([...files,f])
                 input.current?.focus()
               }}/>
-              {v.pending.some(x=>x.post===p.id)&&<button className="due" onClick={()=>show('待回应')}>等待 {v.pending.filter(x=>x.post===p.id).map(x=>who(v,x.member)).join('、')} 回应</button>}
+              {due.has(p.id)&&<button className="due" onClick={()=>show('待回应')}>等待 {due.get(p.id)?.map(id=>who(v,id)).join('、')} 回应</button>}
             </div>
           </article>
         </div>

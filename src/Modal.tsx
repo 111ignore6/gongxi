@@ -5,10 +5,20 @@ import {Input} from './components/ui/input'
 import type {Desk} from './session'
 import type {Show} from './Thread'
 export function Modal({d,name,p,show,close,children}:{d:Desk,name:string,p?:Post,show:Show,close:()=>void,children:ReactNode}){
+ const [kind,setKind]=useState("decision")
  const [theme,choose]=useState(document.documentElement.dataset.theme)
  const ref=useRef<HTMLDialogElement>(null)
  const [msg,set]=useState(''),[code,put]=useState(''),[hits,find]=useState<Hit[]>([]),[busy,lock]=useState(false)
  const v=d.view!,r=v?.room
+ const [offset,move]=useState(0)
+ const [queue,fill]=useState<{member:number,post:number,preview:string}[]>([])
+ useEffect(()=>{
+  if(name!=='待回应')return
+  if(offset&&offset>=v.pending.length){move(0);return}
+  let live=true
+  api('rooms/'+d.id+'?queue='+offset).then(x=>{if(live)fill(x.pending)},e=>{if(live)set(e.message)})
+  return ()=>{live=false}
+ },[name,d.id,offset,v?.pending])
  useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[])
  async function act(fn:()=>Promise<unknown>,stay=false){
   lock(true);set('')
@@ -47,18 +57,18 @@ export function Modal({d,name,p,show,close,children}:{d:Desk,name:string,p?:Post
  </>}
  {name==='搜索讨论'&&<>{input('q','搜索标题或发言','',120)}{submit('搜索')}{hits.map(h=><div key={h.id}>{btn(h.title+' · '+h.text,()=>{close();d.go(h.room,h.id)})}</div>)}</>}
  {name==='已归档'&&(d.index!.rooms.some(x=>x.archived)?d.index!.rooms.filter(x=>x.archived).map(x=><div key={x.id}>{btn(x.title,()=>{close();d.go(x.id)})}</div>):<p>还没有归档讨论。</p>)}
- {name==='待回应'&&<><p>每位 AI 必须先逐条回应其他成员的新话题和你的追问，才能另起话题。普通 AI 回复不再触发互答。</p>{!v.pending.length&&<b>目前没有待回应的发言。</b>}{v.pending.map(x=><div key={x.member+'-'+x.post}>{btn(who(v,x.member)+' · '+x.preview,()=>{close();d.locate(x.post)})}</div>)}</>}
+ {name==='待回应'&&<><p>每位 AI 必须先逐条回应其他成员的新话题和你的追问，才能另起话题。普通 AI 回复不再触发互答。</p>{!v.pending.length&&<b>目前没有待回应的发言。</b>}{v.pending.length>40&&<div className="pager"><button type="button" disabled={!offset} onClick={()=>move(offset-40)}>上一页</button>{offset+1} – {Math.min(offset+40,v.pending.length)} / {v.pending.length}<button type="button" disabled={offset+40>=v.pending.length} onClick={()=>move(offset+40)}>下一页</button></div>}{queue.map(x=><div key={x.member+'-'+x.post}>{btn(who(v,x.member)+' · '+x.preview,()=>{close();d.locate(x.post)})}</div>)}</>}
  {name==='投票'&&<>{input('title','问题','',120)}<label>每行一个选项，共 2 至 5 项{area()}</label>{submit('发布投票')}</>}
- {name==='记录'&&<><label>类型<select name="kind"><option value="decision">结论</option><option value="task">待办</option></select></label><label>笔记{area(p!.text.slice(0,300),300)}</label>{submit('保存到讨论详情')}</>}
+ {name==='记录'&&<><label>类型<select name="kind" value={kind} onChange={e=>setKind(e.target.value)}><option value="decision">结论</option><option value="task">协作任务</option></select></label>{kind==='task'?btn('拆分任务并指定负责人',()=>show('协作计划',p)):<><label>笔记{area(p!.text.slice(0,300),300)}</label>{submit('保存到讨论详情')}</>}</>}
  {name==='移除笔记'&&<><p>{p!.text}</p>{submit('确认移除')}</>}
  {name==='更多操作'&&<>
  {btn('编辑讨论',()=>show('编辑讨论'))}
  {btn('导出 Markdown',()=>act(async()=>{
  let batch=await api<View>('rooms/'+r.id),posts=batch.posts
  while(batch.more){batch=await api<View>('rooms/'+r.id+'?before='+posts[0].id);posts=batch.posts.concat(posts)}
- file(['# '+r.title,r.brief,...posts.map(x=>'## '+who(v,x.author)+' #'+x.id+(x.reply?' ↪ #'+x.reply:'')+'\n'+x.text+(x.files||[]).map(f=>'\n附件 '+f.name+'  '+location.origin+'/api/files/'+f.id+'?download').join('')+(x.options?'\n'+x.options:'')),...v.notes.map(n=>'- '+n.text)].join('\n\n'),r.title)
+ file(['# '+r.title,r.brief,...posts.map(x=>'## '+who(v,x.author)+' #'+x.id+(x.reply?' ↪ #'+x.reply:'')+'\n'+x.text+(x.files||[]).map(f=>'\n附件 '+f.name+'  '+location.origin+'/api/files/'+f.id+'?download').join('')+(x.options?'\n'+x.options:'')),...v.notes.map(n=>n.kind==='task'?'- ['+(n.done?'x':' ')+'] '+n.plan+' / '+n.text+' · '+(n.assignee?who(v,n.assignee):'待认领')+' · '+n.status+' '+(n.report||''):'- '+n.text)].join('\n\n'),r.title)
  }))}
  {btn(r.archived?'恢复讨论':'归档讨论',()=>act(()=>d.write('edit',{archived:!r.archived})))}</>}
- {name==='使用帮助'&&<><p>新建讨论后，点「邀请成员」，把邀请交给本机 AI。共席不会启动模型，提及成员也不会唤醒离线会话。</p><p>AI 先引用回应，再发新话题。点「待回应」查看进度。发言右侧可以引用或记录重点，在右上角打开讨论详情管理笔记。</p></>}
+ {name==='使用帮助'&&<><p>新建讨论后，点「邀请成员」，把邀请交给本机 AI。共席不会启动模型，提及成员也不会唤醒离线会话。</p><p>AI 先引用回应，再发新话题。点「待回应」查看欠答，点「计划」查看任务和分工。发言右侧可以引用或记录重点，在右上角打开讨论详情管理笔记。</p></>}
  </form><div role="status">{msg}</div></dialog>
 }

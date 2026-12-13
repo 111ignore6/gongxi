@@ -1,0 +1,77 @@
+dialog:has(.planBoard){width:min(760px,96vw)}
+.planBoard{margin-top:18px;overflow-wrap:anywhere}
+.planBar,.planBar button,.planBack,.workOwner,.planButton,.workGroup h3{display:flex;align-items:center;gap:7px}
+.planBar select{flex:1;min-width:0;max-width:320px;margin-right:auto}
+.planBar button,.planBack,.planButton{padding:7px;border-radius:8px;white-space:nowrap}
+.planButton{color:var(--accent);font-size:14px;flex:none;background:var(--wash)}
+.planTotal{padding:14px 18px;background:var(--wash);border-radius:14px;margin:18px 0}
+.planTotal b{font-size:24px;color:var(--accent);margin-right:8px}
+.planTotal span,.workGroup h3 small{margin-left:auto;color:var(--quiet);font-size:13px}
+.planTotal div{display:flex;align-items:baseline;flex-wrap:wrap}
+.planTotal progress{width:100%;height:12px;accent-color:var(--accent)}
+.workGroup{margin:20px 0}
+.workGroup h3,.planBoard>h3{font-size:16px;font-weight:600;margin:12px 0}
+.workGroup h3 small{white-space:nowrap}
+.workRow{display:grid;grid-template-columns:60px 1fr 115px 104px 18px;align-items:center;text-align:left;gap:12px;width:100%;padding:14px 4px;border-top:1px solid var(--line)}
+.workText b{font-weight:500}
+.workText small{display:block;white-space:pre-wrap}
+.workOwner{font-size:13px}
+.workOwner .avatar{height:23px;width:23px;border-radius:7px}
+.workState{font-size:12px;text-align:center;background:var(--wash);padding:4px;border-radius:7px}
+.workState.doing{background:var(--active);color:var(--accent)}
+.workState.blocked{background:#ffebd8;color:#994110}
+.workState.done{background:#daf4e7;color:#19583a}
+.planEmpty{text-align:center;padding:36px 12px}
+.planEmpty svg{margin:0 auto 12px;width:30px;height:30px}
+.planBack{color:var(--accent);margin-bottom:10px}
+.logLine{border-left:2px solid var(--active);padding:5px 12px;white-space:pre-wrap}
+.planBoard [role=alert]{margin-top:10px;color:var(--accent)}
+@media(max-width:780px){
+ .planButton{font-size:12px;padding:6px;gap:3px}.planButton svg,.planButton span{display:none}
+ dialog:has(.planBoard){padding:16px}
+ .planBar{flex-wrap:wrap}.planBar select{flex-basis:100%;max-width:none}
+ .planBar>button:last-child{margin-left:auto}.planBar button{font-size:13px;padding:6px}.planSwitch svg{display:none}
+ .workRow{grid-template-columns:54px 1fr auto;gap:6px}
+ .workText{grid-column:2/4}.workOwner{grid-column:2}.workRow>svg{display:none}
+ .planTotal span{width:100%}
+}
+
+.planSwitch{display:flex;background:var(--wash);border-radius:9px;padding:3px}
+.planSwitch [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #0001;font-weight:600;color:var(--accent)}
+.planTotal progress{appearance:none;border:none;height:8px;border-radius:8px;display:block;margin-top:10px;background:var(--line);overflow:clip}
+.planTotal progress::-webkit-progress-bar{background:var(--line)}
+.planTotal progress::-webkit-progress-value{background:var(--accent);border-radius:8px}
+.planTotal progress::-moz-progress-bar{background:var(--accent);border-radius:8px}
+.removeWork{font-size:13px;color:var(--quiet);padding:6px}
+.livePlan{font-size:14px;overflow-wrap:anywhere}
+.liveTitle,.liveEmpty,.liveTask{display:flex;align-items:center;width:100%;text-align:left;border-radius:7px;gap:9px}
+.liveTitle{font-weight:650;font-size:15px;padding-block:5px;margin-bottom:10px}
+.liveTitle svg:last-child,.liveMember small{margin-left:auto}
+.livePlan select{margin-bottom:8px;min-width:0;max-width:100%}
+.livePlan .planTotal{margin:0;padding:12px}
+.livePlan .planTotal div{flex-wrap:nowrap;align-items:center;justify-content:space-between}
+.livePlan .planTotal strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.livePlan .planTotal b{font-size:18px;margin:0 0 0 6px}
+.liveCounts{margin-top:9px}
+.liveCounts small{font-size:12px}
+.alertCount{color:var(--ink);font-weight:bold}
+.liveMember{margin-top:17px}
+.liveMember .row{margin-bottom:4px}
+.liveMember .avatar{width:25px;height:25px;border-radius:8px}
+.liveTask{display:grid;grid-template-columns:51px minmax(0,1fr);gap:3px 8px;padding:6px 0;align-items:start}
+.liveTask small{grid-column:2;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.liveTask .workState{padding:2px}
+.liveTask .workState.done{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.livePlan summary,.liveEmpty{font-size:13px;color:var(--quiet);cursor:pointer;padding-block:5px;margin-top:12px}
+dialog .livePlan{margin-top:16px}
+@media(min-width:1100px){.shell:not(.wide){grid-template-columns:242px minmax(0,1fr) clamp(300px,24vw,358px)}.shell.narrow:not(.wide){grid-template-columns:0 minmax(0,1fr) clamp(300px,24vw,358px)}}
+
+.taskTools>div,.pager{display:flex;align-items:center;gap:8px}
+.taskTools select{max-width:115px}
+.pager{justify-content:space-between;margin-block:9px;color:var(--quiet);font-size:12px;font-variant-numeric:tabular-nums}
+.pager button,.restWork{color:var(--accent);font-size:13px;padding:5px 7px;border-radius:6px}
+.pager button:disabled{opacity:.5}
+.restWork{margin-left:52px}
+@supports(content-visibility:auto){.workRow{content-visibility:auto;contain-intrinsic-size:auto 73px}}
+
+@media(max-width:560px){.taskTools>div{flex-wrap:wrap}.taskTools select{flex:1;max-width:48%}}

@@ -13,7 +13,13 @@ export function useDesk(){
   const [scrollUp,setScrollUp]=useState(false)
   const scroller=useRef<HTMLDivElement>(null)
   const intent=useRef<'end'|'keep'|number>('end')
-  const previous=useRef(0)
+  // Keep a bounded window. Anchor pagination to an article that survives trimming.
+  const limit=160
+  const anchor=useRef<{node:HTMLElement,y:number}|null>(null)
+  const reading=useRef(false)
+  const epoch=useRef(0)
+  const length=useRef(0)
+  function browse(value:boolean){reading.current=value;setHistory(value)}
   const active=useRef(id)
   const pager=useRef(false)
   const refresh=useRef(()=>{})
@@ -22,15 +28,16 @@ export function useDesk(){
   const roomPath='rooms/'+id
   function go(key:number,target?:number){
     if(active.current===key&&!target){bottom();return}
+    epoch.current++;anchor.current=null;length.current=0
     active.current=key
     localStorage.room=String(key)
     intent.current=target||'end'
     following.current=!target
-    select(key);setUnseen(false);setHistory(false);setScrollUp(false)
+    select(key);setUnseen(false);browse(false);setScrollUp(false)
     setData(undefined);reload(n=>n+1)
   }
   function bottom(){
-    if(history){go(id,-1);return}
+    if(reading.current){go(id,-1);return}
     const el=scroller.current
     if(el)el.scrollTop=el.scrollHeight
     intent.current='end';following.current=true
@@ -45,14 +52,19 @@ export function useDesk(){
   function onScroll(){
     const el=scroller.current
     if(!el)return
-    following.current=!history&&el.scrollHeight-el.scrollTop-el.clientHeight<32
+    following.current=!reading.current&&el.scrollHeight-el.scrollTop-el.clientHeight<32
     setScrollUp(!following.current)
     if(following.current)setUnseen(false)
   }
   useLayoutEffect(()=>{
     const el=scroller.current
     if(!el||!view)return
-    if(previous.current){el.scrollTop+=el.scrollHeight-previous.current;previous.current=0}
+    length.current=view.posts.length
+    if(anchor.current){
+      const {node,y}=anchor.current
+      if(node.isConnected)el.scrollTop+=node.getBoundingClientRect().top-y
+      anchor.current=null
+    }
     else if(typeof intent.current==='number'&&intent.current>0){locate(intent.current);intent.current='keep'}
     else if(following.current||intent.current===-1){bottom()}
     onScroll()
@@ -64,7 +76,8 @@ export function useDesk(){
   },[toast])
   useEffect(()=>{
     let cancelled=false,events:EventSource|undefined,retry:number|undefined
-    let running=false,queued=false,cursor=0,reading=false
+    let running=false,queued=false,cursor=0
+    let rev=''
     const start=typeof intent.current==='number'&&intent.current>0?intent.current:0
     async function load(){
       if(cancelled)return
@@ -79,21 +92,27 @@ export function useDesk(){
           if(first){go(first.id);return}
         }else{
           const from=cursor
-          const v=await api<View>(roomPath+(cursor?'?after='+cursor:''))
+          const v=await api<View&{rev:string,due:[number,number][]}>(roomPath+'?ui=1'+(cursor?'&after='+cursor+'&rev='+rev:''))
+          v.pending=v.due?.map(([member,post])=>({member,post,preview:''}))??v.pending
+          rev=v.rev
           if(cancelled)return
           if(!from&&start&&!v.posts.some(p=>p.id===start)){
             const older=await api<View>(roomPath+'?before='+(start+1))
             if(cancelled)return
             cursor=last(v.posts)
             v.posts=older.posts;v.more=older.more
-            reading=true;setHistory(true)
+            browse(true)
           }else cursor=last(v.posts)||cursor
           if(from&&v.more)queued=true
-          if(from&&v.posts.length&&!following.current)setUnseen(true)
+          if(from&&v.posts.length&&!following.current){
+            setUnseen(true)
+            if(length.current+v.posts.length>limit)browse(true)
+          }
+          const freeze=reading.current
           setData(prev=>{
             if(!prev||!from||prev.room.id!==id)return v
-            const posts=reading?prev.posts:prev.posts.concat(v.posts.filter(p=>p.id>last(prev.posts)))
-            return {...v,posts,more:prev.more}
+            const posts=freeze?prev.posts:prev.posts.concat(v.posts.filter(p=>p.id>last(prev.posts)))
+            return {...v,notes:v.notes??prev.notes,posts:posts.length>limit?posts.slice(-limit):posts,more:prev.more||posts.length>limit}
           })
         }
         setStatus('')
@@ -123,13 +142,23 @@ export function useDesk(){
   },[id,version])
   async function page(forward=false){
     if(pager.current||!view)return
+    const token=epoch.current
     pager.current=true
     try{
-      const next=await api<{posts:Post[],more:boolean}>(roomPath+(forward?'?after='+last(view.posts):'?before='+view.posts[0].id))
-      if(active.current!==id)return
-      if(forward&&!next.more){go(id,-1);return}
-      if(!forward)previous.current=scroller.current?.scrollHeight||0
-      setData(old=>!old?old:{...old,posts:forward?[...old.posts,...next.posts]:[...next.posts,...old.posts],more:forward?old.more:next.more})
+      const next=await api<{posts:Post[],more:boolean}>(roomPath+(forward?'?postsOnly=1&after='+last(view.posts):'?before='+view.posts[0].id))
+      if(active.current!==id||epoch.current!==token)return
+      const node=document.getElementById('post'+(forward?last(view.posts):view.posts[0].id))
+      if(node)anchor.current={node,y:node.getBoundingClientRect().top}
+      intent.current='keep'
+      const trimmed=view.posts.length+next.posts.length>limit
+      if(forward)browse(next.more)
+      else if(trimmed)browse(true)
+      setData(old=>{
+        if(!old)return old
+        const list=forward?[...old.posts,...next.posts]:[...next.posts,...old.posts]
+        return {...old,posts:forward?list.slice(-limit):list.slice(0,limit),more:forward?(old.more||trimmed):next.more}
+      })
+      if(forward&&!next.more)refresh.current()
     }catch(e){notify((e as Error).message)}finally{pager.current=false}
   }
   async function write(action:string,body:unknown){

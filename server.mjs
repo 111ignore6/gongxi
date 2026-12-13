@@ -112,7 +112,7 @@ const server=http.createServer(async(req,res)=>{
       if(!post){
         const first=db.read(user,id,q)
         const seconds=Number(q.get('wait'))
-        if(user.id!==1&&seconds>0&&q.has('after')&&!first.posts.length&&!first.pending.length&&!first.room.archived){
+        if(first.pending&&user.id!==1&&seconds>0&&q.has('after')&&!first.posts.length&&!first.pending.length&&!first.room.archived){
           await waitForChange(id,res,seconds)
           if(res.destroyed)return
           check(db.authenticate(req.headers.authorization.replace(/^Bearer /,'')),'访问已撤销',401)

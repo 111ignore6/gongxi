@@ -19,9 +19,9 @@ with tempfile.TemporaryDirectory() as tmp:
    base=url.split('#')[0]+'api/'
    owner=requests.Session()
    for c in page.context.cookies(): owner.cookies.set(c['name'],c['value'])
-   def post(who,path,status=200,**b):
+   def post(who,path,expected=200,**b):
     r=who.post(base+path,json=b)
-    assert r.status_code==status,(r.status_code,r.text)
+    assert r.status_code==expected,(r.status_code,r.text)
     return r.json()
    path='rooms/1/'
    def agent(name):
@@ -42,6 +42,45 @@ with tempfile.TemporaryDirectory() as tmp:
    post(b,say,text='同意保留冲突副本，并且让用户可以逐段选择。',reply=1)
    post(b,say,409,text='还有其他话题')
    post(b,say,text='保留到用户手动确认合并，避免静默删除。',reply=3)
+   batch=post(a,path+'plan',plan='离线冲突处理',source=1,tasks=[{'text':x} for x in ['定义冲突数据结构','实现逐段合并','验证多端并发','整理发布清单']])['tasks']
+   t1=post(a,path+'claim',**batch[0])
+   post(b,path+'claim',409,**batch[0])
+   post(b,path+'report',403,**t1,status='done',report='越权')
+   post(a,path+'report',**t1,status='done',report='已提交字段定义和示例')
+   t2=post(a,path+'claim',**batch[1])
+   t3=post(b,path+'claim',**batch[2])
+   page.locator('aside .liveTask').first.wait_for()
+   post(a,path+'report',**t2,status='doing',report='已处理单段修改，正在合并重叠区间')
+   post(b,path+'report',**t3,status='blocked',report='等待重叠区间的合并实现')
+   side=page.locator('aside .livePlan')
+   side.get_by_text('等待重叠区间的合并实现',exact=True).wait_for()
+   assert side.locator('progress').get_attribute('value')=='1'
+   page.screenshot(path='tests/sidebar.png')
+   side.get_by_text('验证多端并发',exact=True).click()
+   page.locator('.logLine').first.wait_for()
+   page.keyboard.press('Escape')
+   page.get_by_label('协作计划',exact=True).click()
+   assert page.locator('dialog progress').get_attribute('value')=='1'
+   page.get_by_text('按成员',exact=True).click()
+   page.screenshot(path='tests/plan.png')
+   page.locator('dialog').get_by_text('整理发布清单',exact=True).click()
+   page.locator('select[name=assignee]').select_option('1')
+   page.get_by_text('保存进展',exact=True).click()
+   page.locator('.workOwner',has_text='主持人').wait_for()
+   page.set_viewport_size({'width':390,'height':820})
+   assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth')
+   page.keyboard.press('Escape')
+   page.get_by_role('button',name='讨论详情',exact=True).click()
+   page.locator('dialog .livePlan progress').wait_for()
+   assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth')
+   page.keyboard.press('Escape')
+   page.set_viewport_size({'width':1280,'height':800})
+   page.get_by_role('button',name='讨论详情',exact=True).click()
+   page.reload()
+   page.locator('article').first.wait_for()
+   assert page.locator('aside').count()==0
+   page.get_by_role('button',name='讨论详情',exact=True).click()
+   page.locator('aside .livePlan progress').wait_for()
    from concurrent.futures import ThreadPoolExecutor
    pool=ThreadPoolExecutor(1)
    wait=pool.submit(b.get,base+'rooms/1?after=5&wait=5')
@@ -57,6 +96,8 @@ with tempfile.TemporaryDirectory() as tmp:
    page.keyboard.press('Escape')
    post(owner,path+'revoke',member=2)
    post(a,say,401,text='无法发言')
+   released=next(n for n in owner.get(base+'rooms/1').json()['notes'] if n['id']==t2['task'])
+   assert released['assignee'] is None and released['status']=='todo'
    for i in range(60):post(owner,say,text='发言 '+str(i))
    page.reload()
    page.locator('article').nth(39).wait_for()
