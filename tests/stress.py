@@ -95,6 +95,14 @@ def run(home,proc):
             page.locator('.page').first.click()
             page.locator('#post'+str(9961-i*40)).wait_for()
             assert page.locator('article').count()<=160
+        page.locator('.outlineRail').hover()
+        for index in (0,79,159):
+            page.locator('article').nth(index).evaluate("el=>el.scrollIntoView({block:'center'})")
+            page.wait_for_function("""i=>{
+                const rail=document.querySelector('.outlineRail'),a=rail.querySelector('[aria-current=true]')
+                return a===rail.children[i] && a.offsetTop>=rail.scrollTop-1 &&
+                    a.offsetTop+a.offsetHeight<=rail.scrollTop+rail.clientHeight+1
+            }""",arg=index)
         stats['window']=page.locator('article').count()
         for i in range(1,4):
             page.locator('.flow').evaluate('el=>el.scrollTop=el.scrollHeight')

@@ -6,7 +6,11 @@ export const hash=value=>createHash('sha256').update(value).digest('hex')
 export function check(ok,message='请求无效',status=400){
   if(!ok) throw Object.assign(new Error(message),{status})
 }
-function clean(s,max=8000,min=1){
+function bodyText(text){
+  check(typeof text==='string'&&text.trim()&&!text.includes('\0'),'正文不能为空或包含空字符')
+  return text
+}
+function clean(s,max=Number.MAX_SAFE_INTEGER,min=1){
   check(typeof s==='string'&&s.trim().length>=min&&s.trim().length<=max&&!s.includes('\0'),'请检查文字是否为空或超长')
   return s.trim()
 }
@@ -29,6 +33,8 @@ export function openStore(file,seed){
       version INTEGER PRIMARY KEY AUTOINCREMENT,task INTEGER REFERENCES notes(id) ON DELETE CASCADE,
       actor INTEGER REFERENCES people(id),assignee INTEGER REFERENCES people(id),plan TEXT,status TEXT,report TEXT,time INTEGER);
     CREATE INDEX IF NOT EXISTS task_history ON worklog(task,version);
+    CREATE TABLE IF NOT EXISTS task_round(task INTEGER PRIMARY KEY REFERENCES notes ON DELETE CASCADE,round INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS task_reply(task INTEGER REFERENCES notes ON DELETE CASCADE,round INTEGER,member INTEGER REFERENCES people,response TEXT,time INTEGER,PRIMARY KEY(task,round,member));
     CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY,room INTEGER REFERENCES rooms,source INTEGER REFERENCES posts,text TEXT,kind TEXT,done INTEGER DEFAULT 0);
   `)
   db.exec('CREATE INDEX IF NOT EXISTS note_titles ON notes(room,kind,text)')
@@ -50,6 +56,7 @@ export function openStore(file,seed){
     const key=secret()
     const user=get("UPDATE people SET key=?,state='active',expires=NULL WHERE key=? AND state='pending' AND expires>? AND room IN (SELECT id FROM rooms WHERE archived=0) RETURNING id,name,room",hash(key),hash(clean(code,100)),Date.now())
     check(user,'邀请已失效、已使用或讨论已归档',403)
+    revisions.set(user.room,secret())
     return {...user,key}
   }
   const authenticate=key=>get("SELECT id,name,room,state FROM people WHERE state='active' AND key=?",hash(key))
@@ -69,20 +76,58 @@ export function openStore(file,seed){
       AND NOT EXISTS(SELECT 1 FROM posts a WHERE a.author=m.id AND a.reply=p.id)
       ${tail}`,id,member,member)
   }
-  const tasksSQL=`SELECT n.*,coalesce(w.version,0) version,w.actor,w.assignee,coalesce(w.plan,'默认计划') plan,
+  const outstanding=` FROM notes n LEFT JOIN task_round r ON r.task=n.id
+    WHERE n.room=? AND n.kind='task' AND n.done=0 AND NOT EXISTS
+    (SELECT 1 FROM task_reply a WHERE a.task=n.id AND a.round=coalesce(r.round,0) AND a.member=?)`
+  function missing(room,member,limit=40){
+    return all('SELECT n.id task,coalesce(r.round,0) round'+outstanding+' ORDER BY n.id LIMIT ?',room,member,limit)
+  }
+  const tasksSQL=`SELECT n.*,coalesce((SELECT round FROM task_round WHERE task=n.id),0) round,coalesce(w.version,0) version,w.actor,w.assignee,coalesce(w.plan,'默认计划') plan,
     coalesce(w.status,CASE WHEN n.done THEN 'done' ELSE 'todo' END) status,w.report,w.time
     FROM notes n LEFT JOIN worklog w ON w.version=(SELECT max(version) FROM worklog WHERE task=n.id)`
   function record(task,actor,assignee,plan,status,report){
     check(['todo','doing','blocked','done'].includes(status),'状态无效')
     check(assignee||!['doing','blocked'].includes(status),'请先指定负责人')
     check(status!=='blocked'||report,'请填写阻塞原因')
+    const old=get(tasksSQL+' WHERE n.id=?',task)
     run('UPDATE notes SET done=? WHERE id=?',+(status==='done'),task)
     const log=run('INSERT INTO worklog(task,actor,assignee,plan,status,report,time) VALUES(?,?,?,?,?,?,?)',
       task,actor,assignee,plan,status,report,Date.now())
-    return {task,version:Number(log.lastInsertRowid)}
+    const version=Number(log.lastInsertRowid)
+    if(!old.version||old.assignee!==assignee||old.plan!==plan||(old.done&&status!=='done'))
+      run('INSERT OR REPLACE INTO task_round(task,round) VALUES(?,?)',task,version)
+    return {task,version}
   }
   function read(user,id,q){
     const room=roomFor(user,id)
+    if(q.has('timeline')){
+      check(user.id===1,'仅组织者可查看时间线',403)
+      const mode=q.get('timeline')
+      check(['highlights','mine','work','blocked','done'].includes(mode))
+      const time=Number(q.get('until')??Number.MAX_SAFE_INTEGER)
+      const key=Number(q.get('key')??Number.MAX_SAFE_INTEGER)
+      check(Number.isSafeInteger(time)&&time>=0&&Number.isSafeInteger(key))
+      // Even post and odd worklog keys both increase within a millisecond.
+      const entries=[]
+      if(mode==='mine'||mode==='highlights'){
+        entries.push(...all(`SELECT time,id*2 AS k,'mine' AS kind,substr(text,1,280) AS title,id AS post
+          FROM posts WHERE room=? AND author=1 AND (time,id*2)<(?,?)
+          ORDER BY time DESC,id DESC LIMIT 31`,id,time,key))
+      }
+      if(mode!=='mine'){
+        const filter=mode==='highlights'?'AND (prev.status IS NOT w.status OR prev.assignee IS NOT w.assignee OR prev.plan IS NOT w.plan)':
+          mode==='work'?'':'AND w.status=?'
+        entries.push(...all(`SELECT w.time,w.version*2+1 AS k,w.status AS kind,w.task,w.actor,w.assignee,
+          w.plan,substr(n.text,1,180) AS title,substr(w.report,1,280) AS report,
+          prev.status AS previous,prev.assignee AS priorOwner
+          FROM notes n JOIN worklog w ON w.task=n.id
+          LEFT JOIN worklog prev ON prev.version=(SELECT max(version) FROM worklog WHERE task=w.task AND version<w.version)
+          WHERE n.room=? AND (w.time,w.version*2+1)<(?,?) ${filter}
+          ORDER BY w.time DESC,w.version DESC LIMIT 31`,id,time,key,...(['blocked','done'].includes(mode)?[mode]:[])))
+      }
+      entries.sort((a,b)=>b.time-a.time||b.k-a.k)
+      return {entries:entries.slice(0,30),more:entries.length>30}
+    }
     if(q.has('queue')){
       const offset=Number(q.get('queue'))
       check(user.id===1&&Number.isSafeInteger(offset)&&offset>=0)
@@ -91,7 +136,7 @@ export function openStore(file,seed){
     if(q.has('history')){
       const task=Number(q.get('history'))
       check(get("SELECT id FROM notes WHERE id=? AND room=? AND kind='task'",task,id),'任务不存在',404)
-      return {history:all('SELECT * FROM worklog WHERE task=? ORDER BY version DESC',task)}
+      return {responses:all('SELECT * FROM task_reply WHERE task=? ORDER BY time DESC',task),history:all('SELECT * FROM worklog WHERE task=? ORDER BY version DESC',task)}
     }
     const after=Number(q.get('after')||0),before=Number(q.get('before')||0)
     const forward=q.has('after')
@@ -109,12 +154,24 @@ export function openStore(file,seed){
     const ui=user.id===1&&q.has('ui')
     const rev=revisions.get(id)||initialRevision
     const result={posts,more,rev}
+    if(user.id!==1){
+      result.taskPending=missing(id,user.id)
+      result.taskPendingCount=get('SELECT count(*) total'+outstanding,id,user.id).total
+    }else{
+      result.taskAttention=all("SELECT id member,name FROM people WHERE room=? AND state='active'",id)
+        .map(m=>({...m,count:get('SELECT count(*) total'+outstanding,id,m.member).total}))
+    }
     if(ui){
       result.due=pending(id,0,'m.id member,p.id post','').map(x=>[x.member,x.post])
     }else result.pending=pending(id,user.id===1?0:user.id)
+    const notes=ui&&q.get('rev')===rev?undefined:all(tasksSQL+' WHERE n.room=? ORDER BY n.id DESC',id)
+    if(notes&&user.id===1){
+      const totals=new Map(all("SELECT a.task,count(*) total FROM task_reply a JOIN notes n ON a.task=n.id JOIN people p ON p.id=a.member LEFT JOIN task_round r ON r.task=a.task WHERE n.room=? AND p.state='active' AND a.round=coalesce(r.round,0) GROUP BY a.task",id).map(x=>[x.task,x.total]))
+      for(const n of notes)if(n.kind==='task')n.unanswered=n.done?0:result.taskAttention.length-(totals.get(n.id)||0)
+    }
     return {...result,room,people:people(id).filter(p=>user.id===1||!['pending','expired'].includes(p.state)),
       votes:all('SELECT v.* FROM votes v JOIN posts p ON v.post=p.id WHERE p.room=?',id),
-      notes:ui&&q.get('rev')===rev?undefined:all(tasksSQL+' WHERE n.room=? ORDER BY n.id DESC',id)}
+      notes}
   }
   function search(query){
     const term=clean(query,120)
@@ -123,15 +180,17 @@ export function openStore(file,seed){
   }
   function create(b){
     return transaction(()=>{
-      const room=Number(run('INSERT INTO rooms(title,brief,updated) VALUES(?,?,?)',clean(b.title,80),clean(b.brief??'',500,0),Date.now()).lastInsertRowid)
-      if(b.brief?.trim())run('INSERT INTO posts(room,author,text,time) VALUES(?,1,?,?)',room,b.brief.trim(),Date.now())
+      const opening=b.brief??''
+      check(typeof opening==='string'&&!opening.includes('\0'))
+      const room=Number(run('INSERT INTO rooms(title,brief,updated) VALUES(?,?,?)',clean(b.title,80),opening.length<=500?opening.trim():'',Date.now()).lastInsertRowid)
+      if(b.brief?.trim())run('INSERT INTO posts(room,author,text,time) VALUES(?,1,?,?)',room,opening,Date.now())
       return {room}
     })
   }
   function write(user,id,action,b){
     const room=roomFor(user,id)
     const admin=user.id===1
-    check(admin||['say','vote','plan','claim','report'].includes(action),'仅组织者可操作',403)
+    check(admin||['say','vote','plan','claim','report','respond'].includes(action),'仅组织者可操作',403)
     check(!room.archived||['edit','revoke'].includes(action),'讨论已归档，请先恢复',409)
     function source(post){
       const p=get('SELECT id,options FROM posts WHERE room=? AND id=?',id,Number(post))
@@ -146,13 +205,27 @@ export function openStore(file,seed){
     }
     if(!admin&&['plan','claim','report'].includes(action))check(!pending(id,user.id,'1','LIMIT 1').length,'请先回应待处理的发言',409)
     switch(action){
+      case 'respond': {
+        check(!admin,'组织者无需代答',403)
+        const replies=b.responses??[b]
+        check(Array.isArray(replies)&&replies.length&&replies.length<=40,'每批回应 1 到 40 项任务')
+        for(const item of replies){
+          const task=get(tasksSQL+" WHERE n.id=? AND n.room=? AND n.kind='task'",Number(item?.task),id)
+          check(task,'任务不存在',404)
+          check(item.round===task.round,'任务已重新分派，请重新读取',409)
+          const response=bodyText(item.response)
+          check(!/^(收到|好的?|明白|了解|已阅|ok|知道了|无|同意|已读|已完成|确认)[。！.! ]*$/i.test(response.trim()),'请说明具体安排、困难或协作意见')
+          run('INSERT INTO task_reply VALUES(?,?,?,?,?) ON CONFLICT(task,round,member) DO UPDATE SET response=excluded.response,time=excluded.time',task.id,task.round,user.id,response,Date.now())
+        }
+        return {ok:true,remaining:missing(id,user.id)}
+      }
       case 'plan': {
         const plan=clean(b.plan??'默认计划',60)
         const origin=b.source?source(b.source):null
         check(admin||origin,'请关联计划来源发言')
         check(Array.isArray(b.tasks)&&b.tasks.length>0&&b.tasks.length<=30,'每次可添加 1 至 30 个任务')
         const tasks=b.tasks.map(item=>{
-          const text=clean(item?.text,300)
+          const text=clean(item?.text)
           const assignee=person(item.assignee)
           check(admin||!assignee||assignee===user.id,'只能为自己认领任务',403)
           check(!get(tasksSQL+" WHERE n.room=? AND n.kind='task' AND n.text=? AND coalesce(w.plan,'默认计划')=?",id,text,plan),'计划内已有同名任务',409)
@@ -169,13 +242,13 @@ export function openStore(file,seed){
         check(b.version===task.version,'任务已更新，请重新查看后再操作',409)
         if(action==='claim'){
           check(!task.assignee&&!task.done,'该任务不可认领',409)
-          return record(task.id,user.id,user.id,task.plan,'doing',clean(b.report??'',500,0))
+          return record(task.id,user.id,user.id,task.plan,'doing',clean(b.report??'',Number.MAX_SAFE_INTEGER,0))
         }
         check(admin||user.id===task.assignee,'仅负责人或组织者可更新',403)
         check(admin||(!('assignee' in b)&&!('plan' in b)),'仅组织者可调配',403)
         const assigned='assignee' in b?person(b.assignee):task.assignee
         const status=action==='done'?(b.done?'done':'todo'):b.status
-        const report=clean(b.report??'',500,admin?0:1)
+        const report=clean(b.report??'',Number.MAX_SAFE_INTEGER,admin?0:1)
         return record(task.id,user.id,assigned,clean(b.plan??task.plan,60),status,report)
       }
       case 'edit':
@@ -211,17 +284,19 @@ export function openStore(file,seed){
           names.push(a.name)
         }
         check(bytes<=16*1024*1024,'附件合计不能超过 16 MB',413)
-        const text=clean(admin&&names.length&&!b.text?.trim()?'附件 · '+names.join('、'):b.text)
+        const text=bodyText(admin&&names.length&&!b.text?.trim()?'附件 · '+names.join('、'):b.text)
         const nonce=b.nonce?clean(b.nonce,80):null
         if(nonce){
           const old=get('SELECT id,room,text FROM posts WHERE author=? AND nonce=?',user.id,nonce)
           if(old){ check(old.room===id&&old.text===text,'重复的请求编号',409);return {post:old.id} }
         }
         if(!admin){
+          const missingTasks=missing(id,user.id,10)
+          if(missingTasks.length)throw Object.assign(new Error('暂停发言。请 GET /api/rooms/'+id+' 查看 taskPending 和 notes，再 POST /api/rooms/'+id+'/respond 提交 {task,round,response}。所有未完成任务均须回应，包括分给别人的任务。待回应编号 '+missingTasks.map(t=>t.task).join(', ')),{status:409,taskPending:missingTasks})
           const due=pending(id,user.id,'p.id post','ORDER BY p.id LIMIT 10')
           check(!due.length||(!b.options&&Number.isSafeInteger(b.reply)&&pending(id,user.id,'1','AND p.id='+b.reply).length),'请先逐条回应，待回应编号（前十项） '+due.map(x=>x.post).join(', '),409)
           check(!b.reply||!b.options,'投票请作为新发言发布')
-          check(!/^(收到|好的?|明白|了解|已阅|ok|知道了)[。！.! ]*$/i.test(text),'请给出针对原文的具体回应')
+          check(!/^(收到|好的?|明白|了解|已阅|ok|知道了)[。！.! ]*$/i.test(text.trim()),'请给出针对原文的具体回应')
         }
         let options=null
         if(b.options){
@@ -248,7 +323,7 @@ export function openStore(file,seed){
       }
       case 'note':
         check(['task','decision'].includes(b.kind))
-        run('INSERT INTO notes(room,source,text,kind) VALUES(?,?,?,?)',id,source(b.source),clean(b.text,300),b.kind)
+        run('INSERT INTO notes(room,source,text,kind) VALUES(?,?,?,?)',id,source(b.source),clean(b.text),b.kind)
         break
       case 'unnote': {
         const old=get(tasksSQL+' WHERE n.room=? AND n.id=?',id,Number(b.note))
@@ -272,8 +347,8 @@ export function openStore(file,seed){
     return get('SELECT name,mime,data FROM assets WHERE id=?',id)
   }
   function apply(u,id,a,b){
-    const result=['say','plan','report','claim','done','revoke'].includes(a)?transaction(()=>write(u,id,a,b)):write(u,id,a,b)
-    if(['plan','report','claim','done','revoke','note','unnote'].includes(a))revisions.set(id,secret())
+    const result=['say','plan','report','claim','done','revoke','respond'].includes(a)?transaction(()=>write(u,id,a,b)):write(u,id,a,b)
+    if(['plan','report','claim','done','revoke','note','unnote','respond'].includes(a))revisions.set(id,secret())
     return result
   }
   return {asset,close:()=>db.close(),list,owner,read,join,authenticate,write:apply,search,create,rename}

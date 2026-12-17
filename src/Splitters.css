@@ -1,0 +1,24 @@
+.shell:has(> .splitters)[style]{
+  position:relative;
+  grid-template-columns:var(--pane-left) minmax(0,1fr) var(--pane-right);
+}
+.splitters{position:absolute;inset:0;pointer-events:none;z-index:2}
+.splitters>[role=separator]{
+  position:absolute;top:0;bottom:0;width:10px;
+  cursor:col-resize;pointer-events:auto;touch-action:none;
+  -webkit-user-select:none;user-select:none;
+}
+.splitters>:first-child{left:calc(var(--pane-left) - 2px)}
+.splitters>:last-child{right:calc(var(--pane-right) - 2px);top:68px}
+.splitters>div::before,.splitters>div::after{
+  content:"";position:absolute;inset-block:0;width:2px;
+  background:var(--accent);opacity:0;border-radius:4px;
+}
+.splitters>:last-child::before,.splitters>:last-child::after{right:0}
+.splitters>div::after{inset-block:calc(50% - 20px);width:4px}
+.splitters>div:is(:hover,:focus-visible,.moving)::before{opacity:.38}
+.splitters>div:is(:hover,:focus-visible,.moving)::after{opacity:1}
+.splitters>div.moving::before{opacity:.85}
+html[data-theme] .splitters>div:focus-visible{outline:none}
+@media(max-width:1099px){.splitters>:last-child{display:none}}
+@media(max-width:780px){.splitters{display:none}}

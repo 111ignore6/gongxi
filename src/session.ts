@@ -1,3 +1,4 @@
+import {focusPost} from './Outline'
 import {useState,useEffect,useRef,useLayoutEffect} from 'react'
 import {api,last,type Index,type View,type Post} from './domain'
 
@@ -9,6 +10,7 @@ export function useDesk(){
   const [status,setStatus]=useState('正在连接…')
   const [toast,notify]=useState('')
   const [history,setHistory]=useState(false)
+  const [origin,returnTo]=useState<number>()
   const [unseen,setUnseen]=useState(false)
   const [scrollUp,setScrollUp]=useState(false)
   const scroller=useRef<HTMLDivElement>(null)
@@ -29,12 +31,48 @@ export function useDesk(){
   function go(key:number,target?:number){
     if(active.current===key&&!target){bottom();return}
     epoch.current++;anchor.current=null;length.current=0
+    if(active.current!==key)returnTo(undefined)
     active.current=key
     localStorage.room=String(key)
     intent.current=target||'end'
     following.current=!target
     select(key);setUnseen(false);browse(false);setScrollUp(false)
     setData(undefined);reload(n=>n+1)
+  }
+  // Layout controls can reflow hundreds of lines above the current paragraph.
+  // Keep the same point visible during the animation and yield on manual scroll.
+  const release=useRef(()=>{})
+  useEffect(()=>()=>release.current(),[id])
+  function keepPlace(){
+    release.current()
+    const el=scroller.current
+    if(!el)return
+    const rect=el.getBoundingClientRect()
+    const y=rect.top+rect.height*.5
+    const hit=document.elementFromPoint(rect.left+rect.width*.55,y)
+    const post=hit?.closest('article')??el.querySelector(el.parentElement?.querySelector('.outlineRail [aria-current]')?.getAttribute('href')||'article')
+    const block=hit?.closest('.prose > *, .quote, .asset')??post
+    const follow=following.current
+    if(!follow&&(!block||!el.contains(block)))return
+    const start=block?.getBoundingClientRect()
+    const ratio=start?(y-start.top)/Math.max(1,start.height):0
+    const controller=new AbortController()
+    let frame=0
+    const until=performance.now()+360
+    function restore(){
+      if(!el?.isConnected){stop();return}
+      if(follow)el.scrollTop=el.scrollHeight
+      else if(block?.isConnected){
+        const next=block.getBoundingClientRect()
+        el.scrollTop+=next.top+ratio*next.height-y
+      }
+      if(performance.now()<until)frame=requestAnimationFrame(restore)
+      else stop()
+    }
+    function stop(){cancelAnimationFrame(frame);controller.abort();release.current=()=>{}}
+    release.current=stop
+    for(const type of ['wheel','pointerdown','keydown'])window.addEventListener(type,stop,{signal:controller.signal,passive:true,capture:true})
+    frame=requestAnimationFrame(restore)
   }
   function bottom(){
     if(reading.current){go(id,-1);return}
@@ -46,8 +84,8 @@ export function useDesk(){
   function locate(post:number){
     if(!view?.posts.some(p=>p.id===post)){go(id,post);return}
     const element=document.getElementById('post'+post)
-    element?.scrollIntoView({block:'center'})
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)element?.animate([{background:'#ffdfb4'},{background:'transparent'}],{duration:1500})
+    if(element)focusPost(element)
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)element?.animate([{backgroundColor:'var(--active)'},{backgroundColor:'transparent'}],{duration:1100,easing:'ease-out'})
   }
   function onScroll(){
     const el=scroller.current
@@ -166,6 +204,6 @@ export function useDesk(){
     if(active.current===id){if(action==='say')bottom();refresh.current()}
     return result
   }
-  return {index,id,view,status,notify,toast,unseen,scrollUp,history,scroller,onScroll,page,go,locate,bottom,write,refresh}
+  return {following,keepPlace,origin,returnTo,index,id,view,status,notify,toast,unseen,scrollUp,history,scroller,onScroll,page,go,locate,bottom,write,refresh}
 }
 export type Desk=ReturnType<typeof useDesk>

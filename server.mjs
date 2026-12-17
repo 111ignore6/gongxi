@@ -47,24 +47,29 @@ const server=http.createServer(async(req,res)=>{
     const post=req.method==='POST'
     check(post||req.method==='GET','请求方式不支持',405)
     if(!path.startsWith('/api/')){
-      check(!post&&(path==='/'||/^\/(assets\/[a-zA-Z0-9_-]+\.(js|css)|mark.svg|camp.svg)$/.test(path)),'资源不存在',404)
+      check(!post&&(path==='/'||/^\/(assets\/[a-zA-Z0-9_.-]+\.(js|css|woff2|woff|ttf)|mark.svg|camp.svg)$/.test(path)),'资源不存在',404)
       const file=join(import.meta.dirname,'app',path==='/'?'index.html':path)
       check(existsSync(file),'请先构建前端',404)
-      res.setHeader('Content-Type',({'css':'text/css','js':'text/javascript','html':'text/html','svg':'image/svg+xml'})[file.split('.').pop()]+';charset=utf-8')
+      res.setHeader('Content-Type',({woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf','css':'text/css','js':'text/javascript','html':'text/html','svg':'image/svg+xml'})[file.split('.').pop()])
       return res.end(readFileSync(file))
     }
     if(!post&&path==='/api/check')return send(res,{proof:signature(launchKey,'proof:'+q.get('challenge'))})
+    const cookie='coseat'+port
+    const sid=req.headers.cookie?.split('; ').find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)
+    const identify=()=>req.headers.authorization?db.authenticate(req.headers.authorization.replace(/^Bearer /,'')):
+      sid&&sessions.has(hash(sid))?db.owner():null
+    const publicPost=['/api/unlock','/api/join'].includes(path)
+    if(post&&!publicPost)check(identify(),'请先登录',401)
     let b={}
     const multi=post&&req.headers['content-type']?.startsWith('multipart/form-data;')
     if(post&&!multi){
       check(req.headers['content-type']?.split(';')[0]==='application/json','仅支持 JSON',415)
       let raw=''
       req.setEncoding('utf8')
-      for await(const chunk of req){raw+=chunk;check(raw.length<65536,'内容过长',413)}
+      for await(const chunk of req){raw+=chunk;if(publicPost)check(raw.length<65536,'请求过长',413)}
       try{b=JSON.parse(raw)}catch{check(false)}
       check(b&&typeof b==='object')
     }
-    const cookie='coseat'+port
     if(path==='/api/unlock'&&post){
       const [t,n,s]=String(b.ticket).split('.')
       for(const [k,v] of issued)if(Date.now()-v>90000)issued.delete(k)
@@ -80,9 +85,7 @@ const server=http.createServer(async(req,res)=>{
       emit(result.room)
       return send(res,result)
     }
-    const sid=req.headers.cookie?.split('; ').find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)
-    const user=req.headers.authorization?db.authenticate(req.headers.authorization.replace(/^Bearer /,'')):
-      sid&&sessions.has(hash(sid))?db.owner():null
+    const user=identify()
     check(user,'请双击新版 COSEAT.cmd 打开共席',401)
     const asset=path.match(/^\/api\/files\/(\d+)$/)
     if(asset&&!post){
@@ -96,11 +99,12 @@ const server=http.createServer(async(req,res)=>{
     if(multi){
       check(user.id===1&&req.headers.origin===url&&/^\/api\/rooms\/\d+\/say$/.test(path),'仅本机组织者可上传',403)
       const length=Number(req.headers['content-length'])
-      check(length>0&&length<=17*1024*1024,'附件合计不能超过 16 MB',413)
+      check(length>0,'缺少请求长度',413)
       const parts=[]
       for await(const chunk of req)parts.push(chunk)
       const form=await new Response(Buffer.concat(parts),{headers:{'Content-Type':req.headers['content-type']}}).formData()
-      b=JSON.parse(form.get('message'))
+      const message=form.get('message')
+      try{b=JSON.parse(typeof message==='string'?message:await message.text())}catch{check(false,'无效发言')}
       const files=form.getAll('file')
       check(files.length<=6,'最多 6 个附件')
       b.files=await Promise.all(files.map(async file=>({name:file.name,data:Buffer.from(await file.arrayBuffer())})))
@@ -112,7 +116,7 @@ const server=http.createServer(async(req,res)=>{
       if(!post){
         const first=db.read(user,id,q)
         const seconds=Number(q.get('wait'))
-        if(first.pending&&user.id!==1&&seconds>0&&q.has('after')&&!first.posts.length&&!first.pending.length&&!first.room.archived){
+        if(first.pending&&user.id!==1&&seconds>0&&q.has('after')&&!first.posts.length&&!first.pending.length&&!first.taskPendingCount&&!first.room.archived){
           await waitForChange(id,res,seconds)
           if(res.destroyed)return
           check(db.authenticate(req.headers.authorization.replace(/^Bearer /,'')),'访问已撤销',401)
@@ -144,7 +148,7 @@ const server=http.createServer(async(req,res)=>{
   }catch(e){
     if(!e.status)console.error(e.message)
     res.statusCode=e.status||500
-    send(res,{error:e.status?e.message:'操作失败，请检查本地服务'})
+    send(res,{taskPending:e.taskPending,error:e.status?e.message:'操作失败，请检查本地服务'})
   }
 })
 server.on('error',async e=>{

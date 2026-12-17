@@ -50,6 +50,7 @@ dialog:has(.planBoard){width:min(760px,96vw)}
 .livePlan select{margin-bottom:8px;min-width:0;max-width:100%}
 .livePlan .planTotal{margin:0;padding:12px}
 .livePlan .planTotal div{flex-wrap:nowrap;align-items:center;justify-content:space-between}
+.livePlan .planTotal b{flex:none;white-space:nowrap}
 .livePlan .planTotal strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .livePlan .planTotal b{font-size:18px;margin:0 0 0 6px}
 .liveCounts{margin-top:9px}
@@ -75,3 +76,8 @@ dialog .livePlan{margin-top:16px}
 @supports(content-visibility:auto){.workRow{content-visibility:auto;contain-intrinsic-size:auto 73px}}
 
 @media(max-width:560px){.taskTools>div{flex-wrap:wrap}.taskTools select{flex:1;max-width:48%}}
+
+.taskWarning{display:grid;text-align:left;gap:3px;margin:10px 0;width:100%;border-left:3px solid #cd8a34;padding:8px 11px;background:var(--wash);border-radius:6px;font-size:13px}
+.taskWarning span,.attention{color:var(--quiet)}
+.responseText,.logLine{white-space:pre-wrap;overflow-wrap:anywhere}
+.liveTask>span:nth-child(2),.workText b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}

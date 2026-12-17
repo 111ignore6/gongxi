@@ -4,7 +4,7 @@
 [data-theme=rose]{--accent:#a63959;--nav:#fff4f5;--active:#fce1e8;--wash:#fff5f7;--paper:#fffdfd}
 [data-theme=amber]{--accent:#91521a;--nav:#fbf4e6;--active:#f5e3c2;--wash:#fbf5eb;--paper:#fffdf8}
 [data-theme=slate]{--accent:#354153;--nav:#f3f4f6;--active:#dfe4ea;--wash:#f1f3f5;--paper:white}
-[data-theme=night]{--accent:#8acbff;--nav:#121c28;--active:#263e57;--paper:#192533;--ink:#ecf4ff;--quiet:#afc1d6;--wash:#213041;--line:#364961;color-scheme:dark}
+[data-theme=night]{--accent:#96c3fa;--nav:#13161b;--active:#23354c;--paper:#191c22;--ink:#e2e6ed;--quiet:#a2aab8;--wash:#22262e;--line:#333943;color-scheme:dark}
 [data-theme=plum]{--accent:#e0b6ff;--nav:#201a29;--active:#473450;--paper:#292233;--ink:#f6effe;--quiet:#c9b8d2;--wash:#352b41;--line:#4f405e;color-scheme:dark}
 html[data-theme]{--green:var(--accent);--muted:var(--quiet);--color-primary:var(--accent);--color-primary-foreground:var(--paper);--color-accent:var(--wash);--color-secondary:var(--wash);--color-input:var(--quiet);--color-ring:var(--accent);accent-color:var(--accent);background:var(--paper);color:var(--ink)}
 html[data-theme] :is(dialog,.editor,.poll,.mentions,.bottom,select){background:var(--paper);color:var(--ink);border-color:var(--line)}
@@ -55,3 +55,43 @@ dialog.viewer{width:fit-content;max-width:94vw;max-height:94dvh;padding:14px}
 html[data-theme] .editor textarea:focus-visible{outline:none}
 html[data-theme] .editor.dragging{background:var(--wash);outline:2px dashed var(--accent)}
 @media(pointer:coarse){.editor .keyMode{display:none}.editor .send{margin-left:auto}}
+
+html:is([data-theme=night],[data-theme=plum]) { --scroll-strength: 65% }
+/* Shared scroll surfaces. The message outline keeps its own hidden track. */
+:where(.flow, .topics, nav:not(.outlineRail), aside, dialog, textarea, .tray, .mentions, .prose pre, .viewer > div) {
+  --track: transparent;
+  --thumb: color-mix(in srgb, var(--quiet) var(--scroll-strength, 86%), var(--paper));
+  scrollbar-width: thin;
+  scrollbar-color: var(--thumb) var(--track);
+
+  &:focus-visible {
+    --thumb: var(--quiet);
+  }
+
+  /* Edge still paints arrow buttons with thin. Use a 10px hit area around a 4px thumb. */
+  @media (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports selector(::-webkit-scrollbar) {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+    &::-webkit-scrollbar { width: 10px; height: 10px }
+    &::-webkit-scrollbar-button { display: none; width: 0; height: 0 }
+    &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: var(--track) }
+    &::-webkit-scrollbar-thumb {
+      background: var(--thumb);
+      background-clip: padding-box;
+      border: 3px solid transparent;
+      border-radius: 10px;
+    }
+  }
+    &::-webkit-scrollbar-thumb:hover { background-color: var(--quiet); border-width: 2px }
+    &::-webkit-scrollbar-thumb:active { background-color: var(--accent); border-width: 2px }
+  }
+  @media (prefers-contrast: more) {
+    scrollbar-width: auto;
+    scrollbar-color: var(--ink) var(--paper);
+  }
+  @media (forced-colors: active) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}

@@ -1,0 +1,98 @@
+/* The timeline keeps the room in view behind it and scrolls only its event list. */
+.timelineLink{display:flex;align-items:center;width:100%;gap:9px;padding:9px 0;margin-bottom:14px;border-radius:8px;color:var(--accent);font-weight:600}
+.timelineLink svg:last-child{margin-left:auto}
+html[data-theme] dialog:has(.timeline){width:min(790px,94vw);height:min(690px,88dvh);padding:0;overflow:hidden}
+dialog[open]:has(.timeline){display:grid;grid-template-rows:auto minmax(0,1fr)}
+html[data-theme] dialog:has(.timeline)>.row:first-child{padding:14px 20px 14px 24px}
+dialog:has(.timeline)>form,dialog:has(.timeline)>[role=status]:empty{display:none}
+.timeline{display:flex;min-height:0;flex-direction:column}
+.timeFilters,.timeFilters [role=tablist],.timeFilters [role=tab],.timePick span{display:flex;align-items:center;gap:5px}
+.timeFilters{padding:8px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.timeFilters [role=tab]{font-size:13px;white-space:nowrap;padding:7px 9px;border-radius:7px;color:var(--quiet)}
+.timeFilters [role=tab] svg,.timePick svg{width:15px;height:15px}
+.timeFilters [role=tab][data-state=active]{font-weight:600;background:var(--active);color:var(--accent)}
+.timePick{position:relative;margin-left:auto}
+.timePick span{padding:6px;font-size:13px;color:var(--quiet);border-radius:7px}
+.timePick:is(:hover,:focus-within) span{background:var(--active);color:var(--accent)}
+.timePick:focus-within span{outline:2px solid var(--accent)}
+.timeFilters input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.timeFilters button[data-slot]{padding:5px 8px;font-size:12px;color:var(--quiet)}
+.overview{display:grid;grid-template-columns:42px 1fr;background:var(--wash);padding:12px 28px 8px 16px;column-gap:14px;border-bottom:1px solid var(--line);font-size:11px;color:var(--quiet);font-variant-numeric:tabular-nums;user-select:none}
+.plotLabels{display:grid;grid-template-rows:repeat(3,18px);text-align:right}
+.plot{position:relative;min-width:0}
+.marks{display:flex;position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 17px,var(--line) 17px 18px)}
+.marks span{flex:1;min-width:0;display:grid;grid-template-rows:repeat(3,18px)}
+.marks i{height:8px;margin:5px 2px;border-radius:4px;background:var(--accent);grid-row:2;opacity:.68}
+.marks .mine i{grid-row:1;background:#698fd7;opacity:1}
+.marks .done i,.marks .blocked i{grid-row:3;background:var(--success);opacity:1}
+.marks .blocked i{background:#db893d}
+.marks [data-dim=true]{opacity:.18}
+.brush{position:absolute;inset:0;display:flex;align-items:center;touch-action:none;cursor:crosshair}
+.brush>[data-orientation]{position:relative;flex:1;height:100%}
+.brush>[data-orientation]>span{position:absolute;inset-block:0;background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.brush [role=slider]{display:grid;place-items:center;width:16px;height:54px;cursor:ew-resize}
+.brush [role=slider]:before{content:'';height:54px;width:2px;background:var(--accent)}
+.brush [role=slider]:after{content:'';position:absolute;width:6px;height:18px;background:var(--accent);border-radius:4px}
+.plotCaption{display:flex;gap:4px;flex-wrap:wrap;justify-content:space-between;grid-column:2;margin-top:6px}
+.plotCaption button{color:var(--accent)}
+.timeFeed{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:0 26px 22px;scroll-padding-top:54px}
+.timeFeed:focus-visible{outline-offset:-3px!important}
+.timeFeed h3{display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:1;background:var(--paper);font-size:13px;line-height:20px;padding:18px 0 12px;color:var(--quiet);font-weight:600}
+.timeFeed h3:after{content:'';height:1px;background:var(--line);flex:1}
+.timeFeed .event{position:relative;margin:0 0 0 34px;padding:0 0 10px;gap:0;min-width:0}
+.event .timeIcon{border-radius:50%;position:absolute;display:grid;place-items:center;width:26px;height:26px;left:-21px;top:7px;translate:-50% 0;background:var(--wash);color:var(--quiet);border:none}
+.event .timeIcon svg{width:14px;height:14px;stroke-width:2.1}
+.event:last-child .stem{display:none}
+.event .stem{position:absolute;width:1px;background:var(--line);left:-21px;top:37px;height:calc(100% - 34px);translate:0}
+.event.done .timeIcon,.event.done .eventAction{color:var(--success)}
+.event.blocked .timeIcon,.event.blocked .eventAction{color:var(--warn)}
+.event.mine .timeIcon,.event.doing .timeIcon{color:var(--accent)}
+.event .timeIcon{background:color-mix(in srgb,currentColor 11%,var(--paper))}
+.event .timeEntry{display:grid;text-align:left;gap:5px;padding:8px 12px;width:100%;border-radius:10px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+html[data-theme] .event .timeEntry:is(:hover,:focus-visible){background:var(--wash);color:var(--ink)}
+.eventLine,.eventMeta{display:flex;align-items:center;gap:7px;min-width:0}
+.eventLine{align-items:baseline}
+.eventLine b,.eventReport{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.eventLine b{font-size:15px;line-height:24px;font-weight:600}
+.eventGo{width:14px;height:14px;opacity:0;color:var(--accent)}
+.timeEntry:is(:hover,:focus-visible) .eventGo{opacity:1}
+.eventLine time{font:inherit;font-size:12px;color:var(--quiet);margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
+.eventReport{font-size:14px;color:var(--ink);line-height:1.6}
+.eventMeta{font-size:13px;color:var(--quiet);line-height:20px}
+.eventMeta .avatar{width:20px;height:20px;border-radius:6px;flex:none}
+.eventMeta strong,.eventMeta em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.eventMeta strong{font-weight:550;color:var(--ink)}
+.eventMeta em{border-left:1px solid var(--line);padding-left:9px;max-width:none}
+.eventMeta .eventAction{flex:none}
+.eventPast{margin:0 12px;font-size:13px}
+.eventPast summary{display:flex;align-items:center;gap:5px;color:var(--accent);cursor:pointer;width:fit-content;padding:4px 0}
+.eventPast summary svg{width:14px;height:14px}
+.eventPast[open] summary svg{rotate:180deg}
+.eventPast p{margin:6px 0;padding:2px 12px;border-left:2px solid var(--line)}
+.eventPast p span{display:block}
+.eventPast time{color:var(--quiet);margin-right:8px}
+.timeEmpty,.timeFeed>p{display:grid;justify-items:center;align-content:center;gap:12px;min-height:65%;color:var(--quiet)}
+.timeEmpty svg{width:32px;height:32px}
+@media(max-width:800px){
+ .overview{padding:8px 20px 5px 0;column-gap:12px}
+ .timeFilters{padding:5px 12px;display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:var(--paper);border:none;border-bottom:1px solid var(--line)}
+ .timeFilters [role=tablist]{display:flex;width:100%;gap:0;overflow:auto}
+ .timeFilters [role=tab]{padding:8px 4px;font-size:12px;white-space:nowrap;flex:auto;justify-content:center}
+ .timeFilters [role=tab] svg{display:none}
+ .timeFilters label{padding:0;margin:0;border:0}
+ .timeFilters label span{padding:6px}
+ .timeFilters button[data-slot]{margin-left:auto;width:auto;gap:6px}
+ .timeFeed{padding-inline:14px}
+ .event .timeEntry{padding-inline:4px}
+ .eventGo{display:none}
+ .eventMeta{gap:5px;flex-wrap:wrap}
+ .eventMeta em{max-width:100%}
+ .eventPast{margin-inline:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .timeFeed section,.eventPast[open] p{animation:fade-in .16s ease-out}
+ .eventGo,.eventPast summary svg{transition:opacity .14s,rotate .16s}
+}
+
+@media(max-height:540px){.overview{display:none}.timeFilters{padding-block:2px}.timeFeed h3{padding-block:6px}}
+@media(max-width:360px){.timeFilters [role=tab]{padding-inline:2px}.timeFilters [role=tablist]{justify-content:space-between}}

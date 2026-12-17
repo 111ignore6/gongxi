@@ -1,0 +1,93 @@
+/* Shared interaction states use the selected palette, including dark themes. */
+html[data-theme]{--warn:#984807;--success:#216346;--ease:cubic-bezier(.2,.75,.25,1)}
+html:is([data-theme=night],[data-theme=plum]){--warn:#ffbb77;--success:#82dfb2}
+html[data-theme] :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html[data-theme] .editor textarea:focus-visible{outline:0}
+header .due,.planButton,.planTotal,.responseQueue small{font-variant-numeric:tabular-nums}
+header .due{min-height:34px;background:var(--active);color:var(--accent);font-weight:600}
+header .due[data-empty=true]{background:transparent;color:var(--quiet);font-weight:400}
+html[data-theme] .invite{border-color:var(--line);box-shadow:none}
+html[data-theme] .topic[aria-current]{box-shadow:inset 3px 0 var(--accent)}
+html[data-theme] .quote{border-color:color-mix(in srgb,var(--accent) 42%,transparent);padding:7px 10px;border-radius:3px 9px 9px 3px}
+article{border-radius:12px;scroll-margin:26px}
+.byline time,.byline [data-slot]{font-size:12px;color:var(--quiet)}
+.byline .actions{gap:3px}
+.byline .icon{width:30px;height:30px}
+@media(hover:hover) and (pointer:fine){
+  article:not(:hover,:focus-within) .actions:not(:has(.selected)){opacity:.82}
+  .actions:hover,.actions:focus-within{opacity:1}
+}
+html[data-theme] .editor{box-shadow:0 4px 20px #0c1d3010;border-color:color-mix(in srgb,var(--quiet) 32%,transparent)}
+html[data-theme] .editor:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--active),0 6px 22px #101d3910}
+html[data-theme] .editor .send:disabled{color:var(--quiet);background:var(--wash)}
+.editor .tools .previewToggle[aria-pressed=true]{background:var(--active);color:var(--accent)}
+html[data-theme] .toast{background:var(--ink);color:var(--paper);max-width:90vw;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+html[data-theme] dialog:not(.viewer){border:1px solid var(--line);box-shadow:0 18px 65px #09142535;padding-top:0;scroll-padding-top:72px}
+dialog:not(.viewer)> .row:first-child{position:sticky;top:0;z-index:3;background:var(--paper);padding:17px 0 12px;border-bottom:1px solid var(--line)}
+dialog::backdrop{background:rgb(9 20 33/.35)}
+.responseQueue h3{display:flex;align-items:center;justify-content:space-between;margin:18px 0 9px;font-weight:600}
+.responseQueue small,.responseQueue p{display:block;font-weight:400;color:var(--quiet);font-size:13px}
+.responseQueue p{margin-top:6px}
+.queueLink{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:12px;background:var(--wash);border-radius:10px;width:100%;overflow-wrap:anywhere}
+.queueLink small{margin-top:4px}
+.queueLink svg,.liveTitle>svg:first-child{color:var(--accent)}
+.livePlan .planTotal{padding:14px;background:linear-gradient(125deg,color-mix(in srgb,var(--active) 55%,var(--paper)),var(--wash))}
+.livePlan .planTotal strong{font-weight:600;font-size:14px}
+.livePlan .planTotal b{font-size:20px}
+.livePlan .liveCounts{margin-top:10px}
+.livePlan .liveCounts small{white-space:nowrap}
+.planTotal progress{height:6px;background:color-mix(in srgb,var(--accent) 12%,var(--paper))}
+.planTotal progress::-webkit-progress-bar{background:transparent}
+.liveMember .row{margin-bottom:6px}
+.liveTask{padding:8px 5px}
+.liveTask small,.workText small{line-height:1.55}
+.taskWarning{border:1px solid color-mix(in srgb,var(--warn) 25%,var(--paper));border-radius:11px;background:color-mix(in srgb,var(--warn) 6%,var(--paper));padding:10px 12px;overflow-wrap:anywhere}
+.taskWarning b{display:flex;align-items:center;justify-content:space-between;color:var(--warn)}
+.taskWarning span{color:var(--ink)}
+.taskWarning small{font-size:12px}
+.workState.blocked,.workState.done{background:color-mix(in srgb,currentColor 11%,var(--paper))}
+.workState.blocked,.alertCount,.attention,html[data-theme] dialog [role=status]:not(.planTotal){color:var(--warn)}
+.workState.done{color:var(--success)}
+html[data-theme] dialog .planTotal[role=status]{color:var(--ink)}
+.workRow{border-radius:7px;padding-inline:7px}
+.taskTools{margin-bottom:12px}
+.taskTools input{min-width:0}
+.livePlan summary{list-style:none;display:flex;align-items:center;gap:9px}
+.livePlan summary:before{content:'';width:7px;height:7px;border:solid currentColor;border-width:1.5px 1.5px 0 0;rotate:45deg;margin-left:4px}
+.livePlan details[open] summary:before{rotate:135deg}
+@media(max-width:780px){
+  .byline{flex-wrap:wrap;height:auto;min-height:30px}
+  .byline b{max-width:36%}
+  .byline .actions{gap:0}
+  .byline .actions .icon{width:30px}
+  dialog:not(.viewer){padding-inline:16px}
+  .planBoard .workRow{padding-inline:3px}
+  .editor .tools .icon{min-height:36px}
+}
+@keyframes surface-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{rotate:360deg}}
+@media(prefers-reduced-motion:no-preference){
+  button,.actions,.editor,.outlineRail a,.livePlan summary:before{transition:background-color .16s,color .16s,border-color .16s,box-shadow .2s,opacity .16s,scale .14s,rotate .18s}
+  :is(.icon,.send,.create,.inlineBtn,.planButton,.previewToggle):active:not(:disabled){scale:.94}
+  .poll .fill{transition:width .22s var(--ease)}
+  .editor .send[aria-busy=true] svg{animation:spin .85s linear infinite}
+  dialog[open],.mentions,.bottom,.toast,.editor .reply,.editor .chip,.taskWarning,.responseQueue,.livePlan details[open] .liveTask{animation:surface-in .18s var(--ease)}
+  dialog[open]::backdrop,.outlineTip,.rawPost,.editor .prose{animation:fade-in .14s ease-out}
+  .planTotal progress::-webkit-progress-value{transition:width .35s var(--ease)}
+  :is(.queueLink,.taskWarning,.liveTitle,.workRow)>svg:last-child{transition:translate .16s var(--ease)}
+  :is(.queueLink,.taskWarning,.liveTitle,.workRow):hover>svg:last-child{translate:2px 0}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after,dialog::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+.filterEmpty{padding:16px 0;text-align:center}
+.filterEmpty button{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+html[data-theme] .livePlan .taskWarning small{color:var(--ink)}
+html[data-theme] .responseQueue+form{margin-top:8px}
+@media(max-width:560px){
+  .taskTools input{flex:1 0 100%}
+  .taskTools select{min-width:0}
+  .livePlan .liveCounts{flex-wrap:wrap;gap:4px}
+}
